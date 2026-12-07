@@ -94,7 +94,7 @@ def load_z(path):
 z, cl = load_z(IN / "zensus/Gebaeude_nach_Baujahr/Zensus2022_Baujahr_JZ_100m-Gitter.csv")
 z = z[z.index.isin(b.cell100)]
 share = z[cl].div(z[cl].sum(1).replace(0, np.nan), axis=0)
-dom = share.idxmax(1).where((share.max(1) >= 0.9) & (z.tot >= 3))
+dom = share.fillna(-1).idxmax(1).where((share.max(1) >= 0.9) & (z.tot >= 3))
 PRE = {"Vor1919", "a1919bis1949", "<1919", "1919-1949"}
 POST = {"a1960bis1969", "a1970bis1979", "a1980bis1989", "a1990bis1999", "a2000bis2009", "a2010bis2015",
         "a2016undspaeter", "1960-1969", "1970-1979", "1980-1989", "1990-1999", "2000-2009", "2010-2015", ">=2016"}
