@@ -33,6 +33,8 @@ cen = b.geometry.centroid
 bx = b.geometry.bounds
 ext = np.maximum((bx.maxx - bx.minx).values, (bx.maxy - bx.miny).values)
 win = np.maximum(MIN_WIN, ext * 1.4)
+CX, CY = cen.x.values, cen.y.values
+GEOMS = list(b.geometry.values)
 tx = (np.floor(cen.x / T) * T).astype(int).values
 ty = (np.floor(cen.y / T) * T).astype(int).values
 
@@ -64,14 +66,14 @@ for n, i in enumerate(order):
         x0, ytop = key[0] - T, key[1] + 2 * T  # mosaic origin (upper-left) in metres
     if not ok[1, 1]:
         continue
-    w = win[i]; cx, cy = cen.x.iloc[i], cen.y.iloc[i]
+    w = win[i]; cx, cy = CX[i], CY[i]
     c1 = int((cx - w / 2 - x0) * 2); r1 = int((ytop - (cy + w / 2)) * 2); s = int(w * 2)
     if c1 < 0 or r1 < 0 or c1 + s > 3 * PX or r1 + s > 3 * PX:
         continue
     img = Image.fromarray(mos[r1:r1 + s, c1:c1 + s]).resize((P, P), Image.BILINEAR)
     X[i, 0] = np.asarray(img)
     m = Image.new("L", (P, P), 0); d = ImageDraw.Draw(m)
-    geoms = getattr(b.geometry.iloc[i], "geoms", [b.geometry.iloc[i]])
+    geoms = getattr(GEOMS[i], "geoms", [GEOMS[i]])
     for g in geoms:
         pts = [((px - (cx - w / 2)) / w * P, ((cy + w / 2) - py) / w * P) for px, py in g.exterior.coords]
         d.polygon(pts, fill=255)
