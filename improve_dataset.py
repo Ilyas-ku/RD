@@ -116,7 +116,7 @@ for e in [1975, 1990, 2000, 2010]:
 b["ghsl_built_m2_2020"] = gs[2020]
 
 # ------------------------------------------------------------------ step 6: presence on the 1952/53 aerial photos
-HIST_LO, HIST_HI = 0.1, 0.9  # replaced below by thresholds validated in hist_presence.eval.json if present
+HIST_LO, HIST_HI = 0.1, 0.9  # precision at these thresholds: hist_presence.eval.json
 hp = IN / "hist_presence.parquet"
 if hp.exists():
     h = pd.read_parquet(hp)
