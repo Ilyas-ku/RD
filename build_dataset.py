@@ -183,20 +183,67 @@ jd = pd.concat([j1, j2[~j2.index.isin(j1.index)]])
 b = b.join(jd[["dk_id", "dk_name", "dk_url", "dk_year", "dk_parse"]])
 b["is_denkmal"] = b.dk_id.notna()
 
+# ---------------------------------------------------------------- Wikipedia monument lists (dewiki dump)
+print("load Wikipedia lists")
+def parse_bauzeit(v):
+    """Return (year, class_only). class_only='Vor1919' for centuries <= 19th without a year."""
+    if not v:
+        return None, None
+    v = html.unescape(re.sub(r"<ref.*?(</ref>|/>)|\[\[[^\]|]*\||[\[\]']", "", v))
+    ys = [int(y) for y in YEAR_RE.findall(v) if YMIN <= int(y) <= YMAX]
+    if ys:
+        return ys[0], None
+    m = re.search(r"(\d{1,2})\.\s*(Jahrhundert|Jh)", v)
+    if m and int(m.group(1)) <= 19:
+        return None, "Vor1919"
+    return None, None
+
+wp_pages = json.load(open(IN / "wp/ffm_lists.json"))
+rows = []
+for title, txt in wp_pages.items():
+    for row in re.findall(r"\{\{Denkmalliste Hessen Tabellenzeile(.*?)\n\}\}", html.unescape(txt), re.S):
+        f = dict((k.strip(), v.strip()) for k, v in re.findall(r"\n\|\s*([^=\n]+?)\s*=([^\n]*)", row))
+        y, co = parse_bauzeit(f.get("Bauzeit"))
+        try:
+            ns, ew = float(f.get("NS", "")), float(f.get("EW", ""))
+        except ValueError:
+            ns = ew = np.nan
+        rows.append({"wp_nr": f.get("Nummer"), "wp_name": f.get("Bezeichnung"), "wp_bauzeit": f.get("Bauzeit"),
+                     "wp_year": y, "wp_class_only": co, "wp_list": title, "lat": ns, "lon": ew})
+wp = pd.DataFrame(rows).drop_duplicates("wp_nr")
+wp = wp[wp.wp_year.notna() | wp.wp_class_only.notna()]
+print("  list rows with usable Bauzeit:", len(wp))
+b["dk_nr"] = b.dk_url.str.extract(r"/(\d+)/?$")[0]
+by_nr = b[["dk_nr"]].reset_index().merge(wp, left_on="dk_nr", right_on="wp_nr").set_index("index")
+rest = wp[~wp.wp_nr.isin(by_nr.wp_nr) & wp.lat.notna()]
+wpg = gpd.GeoDataFrame(rest, geometry=gpd.points_from_xy(rest.lon, rest.lat), crs="EPSG:4326").to_crs(CRS)
+by_pt = gpd.sjoin(wpg, b[["geometry"]], predicate="within").drop_duplicates("index_right").set_index("index_right")
+wcols = ["wp_nr", "wp_name", "wp_bauzeit", "wp_year", "wp_class_only"]
+wj = pd.concat([by_nr[wcols], by_pt[~by_pt.index.isin(by_nr.index)][wcols]])
+wj = wj[~wj.index.duplicated(keep="first")]
+b = b.join(wj)
+print("  footprints matched to Wikipedia list rows:", int(b.wp_nr.notna().sum()))
+
 # ---------------------------------------------------------------- combine known years
 b["year"] = np.nan
 b["year_source"] = None
-for col, src in [("osm_year", "osm"), ("wd_year", "wikidata"), ("dk_year", "denkmal_text")]:
+for col, src in [("osm_year", "osm"), ("wp_year", "wikipedia_list"), ("wd_year", "wikidata"), ("dk_year", "denkmal_text")]:
     m = b["year"].isna() & b[col].notna()
     b.loc[m, "year"] = b.loc[m, col]
     b.loc[m, "year_source"] = src
 b["year_confidence"] = None
 b.loc[b.year_source == "osm", "year_confidence"] = np.where(b.loc[b.year_source == "osm", "osm_approx"] == True, "medium", "high")
 b.loc[b.year_source == "wikidata", "year_confidence"] = "high"
+b.loc[b.year_source == "wikipedia_list", "year_confidence"] = "high"
 b.loc[b.year_source == "denkmal_text", "year_confidence"] = np.where(
     b.loc[b.year_source == "denkmal_text", "dk_parse"] == "first_year", "low", "medium")
 b["decade"] = (b.year // 10 * 10).astype("Int64")
 b["zensus_class_known"] = b.year.apply(zclass)
+# Wikipedia rows that only give a century (<= 19th): class known (<1919), year unknown
+co = b.year.isna() & b.wp_class_only.notna()
+b.loc[co, "zensus_class_known"] = b.loc[co, "wp_class_only"]
+b.loc[co, "year_source"] = "wikipedia_list"
+b.loc[co, "year_confidence"] = "class_only"
 
 # ---------------------------------------------------------------- Zensus 2022
 print("load Zensus")
@@ -254,7 +301,7 @@ known_cnt = (b[res & b.zensus_class_known.notna()].groupby(["cell100", "zensus_c
              .unstack(fill_value=0).reindex(columns=ZCLASSES, fill_value=0))
 zr = z100[ZCLASSES].copy()
 zr = zr.sub(known_cnt.reindex(zr.index).fillna(0), fill_value=0).clip(lower=0)
-need = res & b.year.isna()
+need = res & b.zensus_class_known.isna()
 d100 = zr.reindex(b.loc[need, "cell100"]).fillna(0)
 d100.index = b.index[need]
 d1k = z1k[ZCLASSES].reindex(b.loc[need, "cell1k"]).fillna(0)
@@ -271,7 +318,7 @@ for c in ZCLASSES:
     b.loc[need, "p_" + c] = p[c].round(3)
 
 # area proxy for non-residential (NOT an estimate of the building itself: age mix of nearby housing)
-nr = (~res) & b.year.isna()
+nr = (~res) & b.zensus_class_known.isna()
 d = z100[ZCLASSES].reindex(b.loc[nr, "cell100"]).fillna(0)
 d.index = b.index[nr]
 d1 = z1k[ZCLASSES].reindex(b.loc[nr, "cell1k"]).fillna(0)
@@ -283,7 +330,7 @@ b.loc[nr, "nearby_housing_modal_class"] = safe_idxmax(pp)
 # ---------------------------------------------------------------- final columns
 b["age_class"] = b.zensus_class_known.fillna(b.zensus_class_est).map(ZLABEL)
 b["age_class_basis"] = np.select(
-    [b.year.notna(), b.zensus_class_est.notna()],
+    [b.zensus_class_known.notna(), b.zensus_class_est.notna()],
     ["known_year:" + b.year_source.fillna(""), "estimated:" + b.est_source.fillna("")], default="none")
 b["zensus_class_est"] = b.zensus_class_est.map(ZLABEL)
 b["nearby_housing_modal_class"] = b.nearby_housing_modal_class.map(ZLABEL)
@@ -297,9 +344,10 @@ cols = ["id", "lon", "lat", "addr", "type", "subtype", "subtype_raw", "footprint
         "zensus_class_est", "zensus_class_p"] + ["p_" + c for c in ZCLASSES] + [
         "nearby_housing_modal_class", "osm_id", "osm_date_raw", "wd_item", "wd_label", "wd_year",
         "is_denkmal", "dk_id", "dk_name", "dk_url", "dk_year", "dk_parse", "osm_year",
+        "wp_nr", "wp_name", "wp_bauzeit", "wp_year",
         "cell100", "geometry_source"]
 out = b[cols + ["geometry"]]
-out.to_file(OUT / "frankfurt_buildings_age.gpkg", driver="GPKG")
+out.to_parquet(OUT / "stage1.parquet", compression="zstd")
 out.drop(columns="geometry").to_csv(OUT / "frankfurt_buildings_age.csv.gz", index=False, compression="gzip")
 
 # ---------------------------------------------------------------- coverage stats
