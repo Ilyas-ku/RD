@@ -209,6 +209,12 @@ if art_path.exists():
     rows = []
     for line in open(art_path):
         a = json.loads(line)
+        # not a single building: stations (often underground), streets, squares, estates, bridges, companies, events
+        if re.search(r"U-Bahn|S-Bahn|Bahnhof|Haltestelle|Station|Straße|straße|Platz|platz|Siedlung|Brücke|brücke|"
+                     r"Ausstellung|Park\b|Friedhof|Viertel| AG\b|GmbH", a["title"]) or \
+           any(re.match(r"(Unternehmen|Ehemaliges Unternehmen|Straße|Platz|Brücke|Bahnhof|U-Bahnhof|Park|Friedhof|Siedlung|"
+                                  r"Abgegangen|Zerstört|Abgerissen|Denkmal in|Skulptur|Brunnen|Bronzeskulptur)", c) for c in a["cats"]):
+            continue
         is_struct = any(re.match(r"(Erbaut |Bauwerk|Hochhaus|Kirchengebäude|Wohngebäude|Bürogebäude|Kulturdenkmal|Villa|Fachwerkhaus|Turm)", c) for c in a["cats"])
         yr = None
         flds = {k.lower(): v for k, v in a["fields"]}
