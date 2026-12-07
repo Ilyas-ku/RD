@@ -1,0 +1,117 @@
+{
+  "buildings_total": 252512,
+  "residential": 199480,
+  "non_residential": 53032,
+  "known_year_total": 7841,
+  "known_by_source": {
+    "denkmal_text": 6457,
+    "osm": 998,
+    "wikidata": 386
+  },
+  "known_by_confidence": {
+    "medium": 5306,
+    "high": 1315,
+    "low": 1220
+  },
+  "known_residential": 4373,
+  "known_non_residential": 3468,
+  "estimated_residential": 194998,
+  "estimated_by_source": {
+    "zensus_100m": 164918,
+    "zensus_1km": 30080
+  },
+  "estimated_p_ge_0_8": 46377,
+  "estimated_p_ge_0_5": 121783,
+  "estimated_p_eq_1": 35241,
+  "no_info": 49673,
+  "no_info_non_residential": 49564,
+  "zensus_buildings_with_living_space": 80159,
+  "osm_conflict_check": null,
+  "validation_zensus_mode_vs_known": {
+    "n": 3769,
+    "hit_rate": 0.8477049615282568,
+    "hit_rate_by_p": {
+      "(0.0, 0.5]": {
+        "mean": 0.7313915857605178,
+        "size": 618
+      },
+      "(0.5, 0.8]": {
+        "mean": 0.7894288150042625,
+        "size": 1173
+      },
+      "(0.8, 1.0]": {
+        "mean": 0.9186046511627907,
+        "size": 1978
+      }
+    },
+    "hit_rate_by_source": {
+      "denkmal_text": {
+        "mean": 0.8553366656865627,
+        "size": 3401
+      },
+      "osm": {
+        "mean": 0.5436241610738255,
+        "size": 149
+      },
+      "wikidata": {
+        "mean": 0.9360730593607306,
+        "size": 219
+      }
+    },
+    "hit_rate_by_known_class": {
+      "Vor1919": {
+        "mean": 0.7992868059093224,
+        "size": 1963
+      },
+      "a1919bis1949": {
+        "mean": 0.9373116335141651,
+        "size": 1659
+      },
+      "a1950bis1959": {
+        "mean": 0.7164179104477612,
+        "size": 67
+      },
+      "a1960bis1969": {
+        "mean": 0.6071428571428571,
+        "size": 28
+      },
+      "a1970bis1979": {
+        "mean": 0.0,
+        "size": 1
+      },
+      "a1980bis1989": {
+        "mean": 0.0,
+        "size": 15
+      },
+      "a1990bis1999": {
+        "mean": 1.0,
+        "size": 2
+      },
+      "a2000bis2009": {
+        "mean": 0.13333333333333333,
+        "size": 30
+      },
+      "a2016undspaeter": {
+        "mean": 0.0,
+        "size": 4
+      }
+    }
+  },
+  "age_class_counts": {
+    "<1919": 60487,
+    "1919-1949": 41050,
+    "1950-1959": 36540,
+    "1960-1969": 24125,
+    "1970-1979": 11270,
+    "2000-2009": 10301,
+    "1980-1989": 7726,
+    "1990-1999": 5868,
+    "2010-2015": 3537,
+    ">=2016": 1935
+  },
+  "osm_vs_denkmal": {
+    "n": 428,
+    "same_decade": 0.6238317757009346,
+    "same_zensus_class": 0.852803738317757
+  }
+}
