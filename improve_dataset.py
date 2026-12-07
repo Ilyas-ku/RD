@@ -217,91 +217,123 @@ model_eval = {"oof_accuracy": float((oof.argmax(1) == y).mean()),
 print(" ", model_eval)
 # class-balanced model -> likelihood ratio (training prior is uniform after balancing)
 LR = P / np.maximum(P.mean(axis=0, keepdims=True), 1e-9)
+np.savez_compressed(OUT / "diag_model.npz", P=P, train=train, y=y)
 
-# ------------------------------------------------------------------ cell prior + assignment
 ALPHA = 1.0  # smoothing: Zensus blanks 1-2 counts (CKM), so no class is impossible
-def assign(subtract_known):
-    """Return posterior (n x K) and assigned class index for main residential buildings without truth."""
+def smooth(cnt):
+    cnt = np.clip(np.asarray(cnt, float), 0, None)
+    return (cnt + ALPHA * city_p) / (cnt.sum(axis=-1, keepdims=True) + ALPHA)
+
+def post_from(prior, lr, tau):
+    po = prior * lr ** tau
+    return po / po.sum(axis=1, keepdims=True)
+
+TAUS = [0.0, 0.25, 0.5, 0.75, 1.0]
+
+# --- proxy evaluation, all classes: pseudo-labelled buildings, their own 100 m cell hidden,
+#     prior = 1 km cell minus that 100 m cell; model probabilities are out-of-fold by 1 km block
+pz = b.pseudo_cls.notna().values & main_res & b.known_cls.isna().values
+c1 = z1k[ZCLASSES].reindex(b.cell1k[pz]).fillna(0).values
+c100 = z100[ZCLASSES].reindex(b.cell100[pz]).fillna(0).values
+rest = np.clip(c1 - c100, 0, None)
+okp = rest.sum(1) >= 5
+pri_p = smooth(rest[okp])
+truth_p = b.pseudo_cls[pz].map({c: i for i, c in enumerate(ZCLASSES)}).values.astype(int)[okp]
+lr_p = LR[pz][okp]
+proxy_eval = {"n": int(okp.sum()), "prior_1km_mode": float((pri_p.argmax(1) == truth_p).mean()),
+              "model_only": float((P[pz][okp].argmax(1) == truth_p).mean())}
+for tau in TAUS[1:]:
+    pr = post_from(pri_p, lr_p, tau).argmax(1)
+    proxy_eval[f"posterior_tau_{tau}"] = float((pr == truth_p).mean())
+    proxy_eval[f"posterior_tau_{tau}_within_1"] = float((np.abs(pr - truth_p) <= 1).mean())
+proxy_eval["truth_class_distribution"] = np.bincount(truth_p, minlength=K).tolist()
+print("  proxy eval (1 km prior, own cell hidden):", proxy_eval)
+TAU = max(TAUS[1:], key=lambda t: (proxy_eval[f"posterior_tau_{t}"], -t))
+if proxy_eval[f"posterior_tau_{TAU}"] <= proxy_eval["prior_1km_mode"]:
+    TAU = 0.0
+print("  chosen tau:", TAU)
+
+# --- cell priors for main residential buildings
+def cell_prior(subtract_known):
     known = b.known_cls.notna().values & main_res
-    tgt = main_res & (~known if subtract_known else np.ones(len(b), bool))
-    post = np.full((len(b), K), np.nan)
-    cls = np.full(len(b), -1)
-    prior_mode = np.full(len(b), -1)
-    prior_modep = np.full(len(b), np.nan)
     sub = (b[known].groupby(["cell100", "known_cls"]).size().unstack(fill_value=0)
            .reindex(columns=ZCLASSES, fill_value=0)) if subtract_known else None
-    for cell, ix in b.index[tgt].groupby(b.cell100[tgt]).items():
+    pri = np.full((len(b), K), np.nan)
+    for cell, ix in b.index[main_res].groupby(b.cell100[main_res]).items():
         ix = np.asarray(ix)
         if cell in z100.index and z100.loc[cell, ZCLASSES].sum() > 0:
             cnt = z100.loc[cell, ZCLASSES].values.astype(float)
             if sub is not None and cell in sub.index:
-                cnt = np.clip(cnt - sub.loc[cell].values, 0, None)
+                cnt = cnt - sub.loc[cell].values
+            if np.clip(cnt, 0, None).sum() == 0:  # everything in the cell already known
+                cnt = z100.loc[cell, ZCLASSES].values.astype(float)
         else:
-            c1 = b.cell1k[ix[0]]
-            cnt = z1k.loc[c1, ZCLASSES].values.astype(float) if c1 in z1k.index else city.values.astype(float)
+            cc = b.cell1k[ix[0]]
+            cnt = z1k.loc[cc, ZCLASSES].values.astype(float) if cc in z1k.index else city.values.astype(float)
             cnt = cnt / max(cnt.sum(), 1) * len(ix)
-        pri = (cnt + ALPHA * city_p) / (cnt.sum() + ALPHA)
-        prior_mode[ix] = pri.argmax(); prior_modep[ix] = pri.max()
-        po = pri[None, :] * LR[ix]
-        po = po / po.sum(axis=1, keepdims=True)
-        post[ix] = po
-        # targets: largest-remainder rounding of n * prior
-        n = len(ix)
-        raw = pri * n
-        t = np.floor(raw).astype(int)
-        t[np.argsort(-(raw - t))[: n - t.sum()]] += 1
-        slots = np.repeat(np.arange(K), t)
-        cost = -np.log(np.maximum(po[:, slots], 1e-12))
-        r_, c_ = linear_sum_assignment(cost)
-        cls[ix[r_]] = slots[c_]
-    return post, cls, prior_mode, prior_modep, tgt
+        pri[ix] = smooth(cnt)
+    return pri
 
-# evaluation run: treat known buildings as unknown (they are not subtracted from the cell counts)
-post_e, cls_e, pm_e, _, _ = assign(subtract_known=False)
+# --- evaluation on buildings with a known year (known buildings not subtracted, i.e. treated as unknown)
+pri_e = cell_prior(subtract_known=False)
 ev = b.known_cls.notna().values & main_res
 truth = b.known_cls[ev].map({c: i for i, c in enumerate(ZCLASSES)}).values.astype(int)
-def acc(pred):
-    return float((pred == truth).mean())
-eval_known = {"n": int(ev.sum()),
-              "cell_mode_baseline": acc(pm_e[ev]),
-              "posterior_argmax": acc(np.nanargmax(post_e[ev], axis=1)),
-              "count_preserving_assignment": acc(cls_e[ev]),
-              "model_only": acc(P[ev].argmax(1)),
-              "truth_class_distribution": {ZLABEL[ZCLASSES[k]]: int((truth == k).sum()) for k in range(K)}}
-post1950 = truth >= 2
-if post1950.any():
-    eval_known["post1950_n"] = int(post1950.sum())
-    for nm, pr in [("cell_mode_baseline", pm_e[ev]), ("posterior_argmax", np.nanargmax(post_e[ev], axis=1)),
-                   ("count_preserving_assignment", cls_e[ev])]:
-        eval_known["post1950_" + nm] = float((pr[post1950] == truth[post1950]).mean())
+eval_known = {"n": int(ev.sum()), "cell_mode_baseline": float((pri_e[ev].argmax(1) == truth).mean()),
+              "model_only": float((P[ev].argmax(1) == truth).mean()),
+              "truth_class_distribution": np.bincount(truth, minlength=K).tolist()}
+p50 = truth >= 2
+eval_known["post1950_n"] = int(p50.sum())
+eval_known["post1950_cell_mode_baseline"] = float((pri_e[ev].argmax(1)[p50] == truth[p50]).mean())
+for tau in TAUS[1:]:
+    pr = post_from(pri_e[ev], LR[ev], tau).argmax(1)
+    eval_known[f"posterior_tau_{tau}"] = float((pr == truth).mean())
+    eval_known[f"post1950_posterior_tau_{tau}"] = float((pr[p50] == truth[p50]).mean())
 print("  eval on known years:", eval_known)
 
-# production run
-post, cls, pm, pmp, tgt = assign(subtract_known=True)
+# --- production
+pri = cell_prior(subtract_known=True)
+post = np.full((len(b), K), np.nan)
+post[main_res] = post_from(pri[main_res], LR[main_res], TAU)
 
-# ------------------------------------------------------------------ WSF lower bound check
-lab_year = pd.Series(np.nan, index=b.index)
-lab_year[b.known_cls.notna()] = b.year[b.known_cls.notna()]
-lab_lo = label.map(CLASS_START); lab_hi = label.map(CLASS_END)
+# ------------------------------------------------------------------ WSF as lower bound: when is it reliable?
+lab_hi = label.map(CLASS_END)
 w = b.wsf_first_year
-chk = label.notna() & (w > 1985)
-wsf_eval = {"n_labeled_with_wsf_after_1985": int(chk.sum()),
-            "share_true_class_ends_before_wsf_minus_3": float((lab_hi[chk] < (w[chk] - 3)).mean()) if chk.any() else None}
+sh = b.wsf_share_settled_1985_150m
+wsf_eval = {}
+for wmin in (1986, 1995, 2000):
+    for shmax in (1.01, 0.3, 0.1):
+        chk = label.notna() & (w >= wmin) & (sh.fillna(0) < shmax)
+        if chk.sum():
+            wsf_eval[f"wsf>={wmin}&share1985<{shmax}"] = {"n": int(chk.sum()),
+                                                         "wrong": float((lab_hi[chk] < (w[chk] - 3)).mean())}
 print("  WSF bound check:", wsf_eval)
-b["wsf_not_before"] = np.where(w > 1985, w - 3, np.nan)
+good = {k: v for k, v in wsf_eval.items() if v["n"] >= 200 and v["wrong"] <= 0.10}
+if good:
+    rule = max(good, key=lambda k: good[k]["n"])
+    wmin = int(rule.split("wsf>=")[1].split("&")[0]); shmax = float(rule.split("<")[1])
+    ok = (w >= wmin) & (sh.fillna(0) < shmax)
+    b["wsf_not_before"] = np.where(ok, w - 3, np.nan)
+    wsf_eval["published_rule"] = rule
+else:
+    b["wsf_not_before"] = np.nan
+    wsf_eval["published_rule"] = None
 
 # ------------------------------------------------------------------ assemble outputs
 print("assemble")
 b["model_class"] = [ZLABEL[ZCLASSES[k]] for k in P.argmax(1)]
 for k, c in enumerate(ZCLASSES):
     b["post_" + ZLABEL[c]] = np.round(post[:, k], 3)
-b["cell_mode_class"] = [ZLABEL[ZCLASSES[k]] if k >= 0 else None for k in pm]
-b["cell_mode_p"] = np.round(pmp, 3)
+has_pri = ~np.isnan(pri).any(axis=1)
+pm = np.nan_to_num(pri).argmax(1)
+b["cell_mode_class"] = [ZLABEL[ZCLASSES[k]] if h else None for k, h in zip(pm, has_pri)]
+b["cell_mode_p"] = np.round(np.where(has_pri, np.nan_to_num(pri).max(1), np.nan), 3)
 
 known_mask = b.age_class_basis.str.startswith("known_year").values
+has_post = ~np.isnan(post).any(axis=1)
+cls = np.where(has_post, np.nan_to_num(post).argmax(1), -1)
 new_cls = pd.Series([ZLABEL[ZCLASSES[k]] if k >= 0 else None for k in cls], index=b.index)
 b.loc[~known_mask, "age_class"] = new_cls[~known_mask]
-b.loc[~known_mask, "age_class_basis"] = np.where(new_cls[~known_mask].notna(), "assigned:zensus+model", "none")
+b.loc[~known_mask, "age_class_basis"] = np.where(new_cls[~known_mask].notna(), "estimated:zensus_cell+model", "none")
 pa = np.array([post[i, k] if k >= 0 else np.nan for i, k in enumerate(cls)])
 b["age_class_p"] = np.round(np.where(known_mask, np.nan, pa), 3)
 
@@ -347,7 +379,10 @@ stats = {
     "all_with_wsf_bound": int(b.wsf_not_before.notna().sum()),
     "cells_main_vs_zensus": cell_stats,
     "model_eval_spatial_cv_pseudo_labels": model_eval,
+    "features_used": FEATS,
     "eval_on_known_years": eval_known,
+    "proxy_eval_1km_prior": proxy_eval,
+    "chosen_tau": TAU,
     "wsf_bound_check": wsf_eval,
     "age_class_counts_main_residential": b.loc[main_res, "age_class"].value_counts().to_dict(),
     "zensus_city_distribution": {ZLABEL[c]: int(v) for c, v in city.items()},
