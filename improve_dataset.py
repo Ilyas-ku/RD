@@ -320,7 +320,7 @@ else:
 
 # ------------------------------------------------------------------ assemble outputs
 print("assemble")
-b["model_class"] = [ZLABEL[ZCLASSES[k]] for k in P.argmax(1)]
+b["model_class"] = np.where(main_res, [ZLABEL[ZCLASSES[k]] for k in P.argmax(1)], None)  # model trained on main residential only
 for k, c in enumerate(ZCLASSES):
     b["post_" + ZLABEL[c]] = np.round(post[:, k], 3)
 has_pri = ~np.isnan(pri).any(axis=1)

@@ -1,117 +1,187 @@
 {
   "buildings_total": 252512,
-  "residential": 199480,
+  "residential_main": 85646,
+  "residential_aux": 113834,
   "non_residential": 53032,
-  "known_year_total": 7841,
-  "known_by_source": {
-    "denkmal_text": 6457,
-    "osm": 998,
-    "wikidata": 386
+  "basis_counts": {
+    "inherited:nearest_main_building": 104820,
+    "estimated:zensus_cell+model": 82527,
+    "none": 57229,
+    "known_year": 7936
   },
-  "known_by_confidence": {
-    "medium": 5306,
-    "high": 1315,
-    "low": 1220
+  "known_year_by_confidence": {
+    "medium": 4552,
+    "high": 2434,
+    "low": 907,
+    "class_only": 43
   },
-  "known_residential": 4373,
-  "known_non_residential": 3468,
-  "estimated_residential": 194998,
-  "estimated_by_source": {
-    "zensus_100m": 164918,
-    "zensus_1km": 30080
+  "assigned_p_ge_0_8": 34211,
+  "assigned_p_ge_0_5": 64088,
+  "non_residential_without_year": 49549,
+  "non_residential_with_wsf_bound": 1831,
+  "all_with_wsf_bound": 7780,
+  "cells_main_vs_zensus": {
+    "cells": 8362,
+    "zensus_total": 80159,
+    "main_res_total": 85646,
+    "median_ratio_main_to_zensus": 1.0
   },
-  "estimated_p_ge_0_8": 46377,
-  "estimated_p_ge_0_5": 121783,
-  "estimated_p_eq_1": 35241,
-  "no_info": 49673,
-  "no_info_non_residential": 49564,
-  "zensus_buildings_with_living_space": 80159,
-  "osm_conflict_check": null,
-  "validation_zensus_mode_vs_known": {
-    "n": 3769,
-    "hit_rate": 0.8477049615282568,
-    "hit_rate_by_p": {
-      "(0.0, 0.5]": {
-        "mean": 0.7313915857605178,
-        "size": 618
-      },
-      "(0.5, 0.8]": {
-        "mean": 0.7894288150042625,
-        "size": 1173
-      },
-      "(0.8, 1.0]": {
-        "mean": 0.9186046511627907,
-        "size": 1978
-      }
+  "model_eval_spatial_cv_pseudo_labels": {
+    "oof_accuracy": 0.5843026248069995,
+    "oof_accuracy_within_1_class": 0.8107565620174987,
+    "oof_recall_by_class": {
+      "<1919": 0.728789186079954,
+      "1919-1949": 0.6581266653002664,
+      "1950-1959": 0.5390444810543658,
+      "1960-1969": 0.5821631878557875,
+      "1970-1979": 0.3405088062622309,
+      "1980-1989": 0.2684049079754601,
+      "1990-1999": 0.25,
+      "2000-2009": 0.5848563968668408,
+      "2010-2015": 0.5363057324840764,
+      ">=2016": 0.5135746606334841
     },
-    "hit_rate_by_source": {
-      "denkmal_text": {
-        "mean": 0.8553366656865627,
-        "size": 3401
-      },
-      "osm": {
-        "mean": 0.5436241610738255,
-        "size": 149
-      },
-      "wikidata": {
-        "mean": 0.9360730593607306,
-        "size": 219
-      }
+    "n_train": 19430
+  },
+  "features_used": [
+    "f_area",
+    "f_perimeter",
+    "f_compact",
+    "f_rect",
+    "f_nvert",
+    "f_elong",
+    "f_nn_dist",
+    "f_n_50m",
+    "f_meanarea_50m",
+    "f_n_150m",
+    "f_meanarea_150m",
+    "f_dist_center",
+    "f_height",
+    "f_floors",
+    "f_n_addr",
+    "wsf_first_year",
+    "wsf_share_settled_1985_150m",
+    "ghsl_share_1975",
+    "ghsl_share_1990",
+    "ghsl_share_2000",
+    "ghsl_share_2010",
+    "ghsl_built_m2_2020",
+    "bplan_year"
+  ],
+  "eval_on_known_years": {
+    "n": 2820,
+    "cell_mode_baseline": 0.8482269503546099,
+    "model_only": 0.7,
+    "truth_class_distribution": [
+      1485,
+      1235,
+      49,
+      10,
+      10,
+      3,
+      2,
+      17,
+      2,
+      7
+    ],
+    "post1950_n": 100,
+    "post1950_cell_mode_baseline": 0.45,
+    "posterior_tau_0.25": 0.85177304964539,
+    "post1950_posterior_tau_0.25": 0.5,
+    "posterior_tau_0.5": 0.8365248226950355,
+    "post1950_posterior_tau_0.5": 0.5,
+    "posterior_tau_0.75": 0.8170212765957446,
+    "post1950_posterior_tau_0.75": 0.49,
+    "posterior_tau_1.0": 0.8042553191489362,
+    "post1950_posterior_tau_1.0": 0.48
+  },
+  "proxy_eval_1km_prior": {
+    "n": 16586,
+    "prior_1km_mode": 0.5250813939467021,
+    "model_only": 0.5646931146750271,
+    "posterior_tau_0.25": 0.6388520438924394,
+    "posterior_tau_0.25_within_1": 0.8225009043771856,
+    "posterior_tau_0.5": 0.6383094175810925,
+    "posterior_tau_0.5_within_1": 0.8396840709031713,
+    "posterior_tau_0.75": 0.6263113469190884,
+    "posterior_tau_0.75_within_1": 0.8371518147835524,
+    "posterior_tau_1.0": 0.6150970698179187,
+    "posterior_tau_1.0_within_1": 0.8322681779814302,
+    "truth_class_distribution": [
+      1992,
+      3640,
+      2984,
+      2616,
+      1012,
+      649,
+      581,
+      1894,
+      783,
+      435
+    ]
+  },
+  "chosen_tau": 0.25,
+  "wsf_bound_check": {
+    "wsf>=1986&share1985<1.01": {
+      "n": 2543,
+      "wrong": 0.3495871018482108
     },
-    "hit_rate_by_known_class": {
-      "Vor1919": {
-        "mean": 0.7992868059093224,
-        "size": 1963
-      },
-      "a1919bis1949": {
-        "mean": 0.9373116335141651,
-        "size": 1659
-      },
-      "a1950bis1959": {
-        "mean": 0.7164179104477612,
-        "size": 67
-      },
-      "a1960bis1969": {
-        "mean": 0.6071428571428571,
-        "size": 28
-      },
-      "a1970bis1979": {
-        "mean": 0.0,
-        "size": 1
-      },
-      "a1980bis1989": {
-        "mean": 0.0,
-        "size": 15
-      },
-      "a1990bis1999": {
-        "mean": 1.0,
-        "size": 2
-      },
-      "a2000bis2009": {
-        "mean": 0.13333333333333333,
-        "size": 30
-      },
-      "a2016undspaeter": {
-        "mean": 0.0,
-        "size": 4
-      }
-    }
+    "wsf>=1986&share1985<0.3": {
+      "n": 1395,
+      "wrong": 0.056630824372759854
+    },
+    "wsf>=1986&share1985<0.1": {
+      "n": 1164,
+      "wrong": 0.00859106529209622
+    },
+    "wsf>=1995&share1985<1.01": {
+      "n": 1711,
+      "wrong": 0.2022209234365868
+    },
+    "wsf>=1995&share1985<0.3": {
+      "n": 1240,
+      "wrong": 0.03306451612903226
+    },
+    "wsf>=1995&share1985<0.1": {
+      "n": 1070,
+      "wrong": 0.005607476635514018
+    },
+    "wsf>=2000&share1985<1.01": {
+      "n": 1317,
+      "wrong": 0.16400911161731208
+    },
+    "wsf>=2000&share1985<0.3": {
+      "n": 1039,
+      "wrong": 0.030798845043310877
+    },
+    "wsf>=2000&share1985<0.1": {
+      "n": 927,
+      "wrong": 0.006472491909385114
+    },
+    "published_rule": "wsf>=1986&share1985<0.3"
   },
-  "age_class_counts": {
-    "<1919": 60487,
-    "1919-1949": 41050,
-    "1950-1959": 36540,
-    "1960-1969": 24125,
-    "1970-1979": 11270,
-    "2000-2009": 10301,
-    "1980-1989": 7726,
-    "1990-1999": 5868,
-    "2010-2015": 3537,
-    ">=2016": 1935
+  "age_class_counts_main_residential": {
+    "<1919": 27426,
+    "1919-1949": 15535,
+    "1950-1959": 14182,
+    "1960-1969": 10459,
+    "1970-1979": 5273,
+    "2000-2009": 4889,
+    "1980-1989": 2608,
+    "2010-2015": 2247,
+    "1990-1999": 2066,
+    ">=2016": 961
   },
-  "osm_vs_denkmal": {
-    "n": 428,
-    "same_decade": 0.6238317757009346,
-    "same_zensus_class": 0.852803738317757
+  "zensus_city_distribution": {
+    "<1919": 14257,
+    "1919-1949": 13931,
+    "1950-1959": 13072,
+    "1960-1969": 10153,
+    "1970-1979": 5200,
+    "1980-1989": 4135,
+    "1990-1999": 3445,
+    "2000-2009": 5840,
+    "2010-2015": 3352,
+    ">=2016": 1805
   }
 }
