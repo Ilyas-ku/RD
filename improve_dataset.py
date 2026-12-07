@@ -330,7 +330,7 @@ y1k = load_zc(bdir / "Zensus2022_Baujahresklassen_1km-Gitter.csv", BJ); y1k = y1
 cityb = y100[BJ].sum(); cityb_p = (cityb / cityb.sum()).values
 def bj_of(year):
     if pd.isna(year): return -1
-    return int(np.searchsorted(BJ_HI, year))  # first class whose upper limit >= year
+    return min(int(np.searchsorted(BJ_HI, year)), KB - 1)  # first class whose upper limit >= year; post-2022 -> last
 kyear = b.year.where(b.known_cls.notna())
 known_bj = np.array([bj_of(v) for v in kyear])
 yp = y100[BJ].div(y100[BJ].sum(1).replace(0, np.nan), axis=0)
