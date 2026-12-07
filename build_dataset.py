@@ -183,6 +183,66 @@ jd = pd.concat([j1, j2[~j2.index.isin(j1.index)]])
 b = b.join(jd[["dk_id", "dk_name", "dk_url", "dk_year", "dk_parse"]])
 b["is_denkmal"] = b.dk_id.notna()
 
+# year extracted from the monument text by a language model (see llm/ prompt in README); replaces the regex
+llm_path = IN / "llm/llm_years.json"
+if llm_path.exists():
+    llm = json.load(open(llm_path))
+    def _ly(r):
+        y = r.get("year_to") or r.get("year")  # completion year (Bezugsfertigstellung) for ranges
+        return y if y and YMIN <= y <= YMAX else None
+    b["dk_llm_year"] = b.dk_id.map(lambda i: _ly(llm[i]) if i in llm else None).astype(float)
+    b["dk_llm_precision"] = b.dk_id.map(lambda i: llm[i]["precision"] if i in llm else None)
+    b["dk_llm_pre1900"] = b.dk_id.map(lambda i: bool(llm[i].get("century_le_19")) if i in llm else None)
+    # regex result only for monuments the language model did not read
+    b["dk_year_regex"] = b["dk_year"]
+    b.loc[b.dk_llm_precision.notna(), "dk_year"] = np.nan
+else:
+    b["dk_llm_year"] = np.nan; b["dk_llm_precision"] = None; b["dk_llm_pre1900"] = None
+    b["dk_year_regex"] = b["dk_year"]
+
+# Wikipedia articles with coordinates in Frankfurt (dewiki dump): infobox year fields / "Erbaut in den ..." categories
+art_path = IN / "wp2/ffm_articles.jsonl"
+b["wpa_title"] = None; b["wpa_year"] = np.nan; b["wpa_decade"] = np.nan
+if art_path.exists():
+    STRONG = {"baujahr", "fertigstellung", "fertiggestellt", "bauende", "erbaut", "errichtet", "errichtung",
+              "bauzeit", "bauzeitraum", "baubeginn"}
+    rows = []
+    for line in open(art_path):
+        a = json.loads(line)
+        is_struct = any(re.match(r"(Erbaut |Bauwerk|Hochhaus|Kirchengebäude|Wohngebäude|Bürogebäude|Kulturdenkmal|Villa|Fachwerkhaus|Turm)", c) for c in a["cats"])
+        yr = None
+        flds = {k.lower(): v for k, v in a["fields"]}
+        for key in ("fertigstellung", "fertiggestellt", "bauende", "baujahr", "erbaut", "errichtet", "errichtung", "bauzeit", "bauzeitraum"):
+            if key in flds:
+                ys = [int(y) for y in YEAR_RE.findall(re.sub(r"<ref.*?(</ref>|/>)", "", flds[key])) if YMIN <= int(y) <= YMAX]
+                if ys:
+                    yr = max(ys) if key in ("bauzeit", "bauzeitraum") else ys[0]  # completion year
+                    break
+        if yr is None and is_struct:
+            for key in ("einweihung", "eröffnung", "inbetriebnahme"):
+                if key in flds:
+                    ys = [int(y) for y in YEAR_RE.findall(flds[key]) if YMIN <= int(y) <= YMAX]
+                    if ys:
+                        yr = ys[0]; break
+        dec = None
+        for c in a["cats"]:
+            m = re.match(r"Erbaut in den (\d{4})er Jahren", c)
+            if m:
+                dec = int(m.group(1)); break
+        if yr is None and dec is None:
+            continue
+        if not is_struct and not (set(flds) & STRONG):
+            continue
+        rows.append({"wpa_title": a["title"], "wpa_year": yr, "wpa_decade": dec, "lat": a["lat"], "lon": a["lon"]})
+    if rows:
+        ar = pd.DataFrame(rows)
+        ag = gpd.GeoDataFrame(ar, geometry=gpd.points_from_xy(ar.lon, ar.lat), crs="EPSG:4326").to_crs(CRS)
+        ja = gpd.sjoin_nearest(ag, b[["geometry"]], max_distance=10, distance_col="wpa_dist")
+        ja = ja.sort_values("wpa_dist").drop_duplicates("index_right").set_index("index_right")
+        for c in ["wpa_title", "wpa_year", "wpa_decade"]:
+            b[c] = ja[c].reindex(b.index)
+        print("  Wikipedia articles with a date:", len(ar), " matched to footprints:", len(ja))
+
 # ---------------------------------------------------------------- Wikipedia monument lists (dewiki dump)
 print("load Wikipedia lists")
 def parse_bauzeit(v):
@@ -218,7 +278,8 @@ by_nr = b[["dk_nr"]].reset_index().merge(wp, left_on="dk_nr", right_on="wp_nr").
 rest = wp[~wp.wp_nr.isin(by_nr.wp_nr) & wp.lat.notna()]
 wpg = gpd.GeoDataFrame(rest, geometry=gpd.points_from_xy(rest.lon, rest.lat), crs="EPSG:4326").to_crs(CRS)
 by_pt = gpd.sjoin(wpg, b[["geometry"]], predicate="within").drop_duplicates("index_right").set_index("index_right")
-wcols = ["wp_nr", "wp_name", "wp_bauzeit", "wp_year", "wp_class_only"]
+wcols = ["wp_nr", "wp_name", "wp_bauzeit", "wp_year", "dk_llm_year", "dk_llm_precision",
+        "wpa_title", "wpa_year", "wpa_decade", "wp_class_only"]
 wj = pd.concat([by_nr[wcols], by_pt[~by_pt.index.isin(by_nr.index)][wcols]])
 wj = wj[~wj.index.duplicated(keep="first")]
 b = b.join(wj)
@@ -227,7 +288,8 @@ print("  footprints matched to Wikipedia list rows:", int(b.wp_nr.notna().sum())
 # ---------------------------------------------------------------- combine known years
 b["year"] = np.nan
 b["year_source"] = None
-for col, src in [("osm_year", "osm"), ("wp_year", "wikipedia_list"), ("wd_year", "wikidata"), ("dk_year", "denkmal_text")]:
+for col, src in [("osm_year", "osm"), ("wp_year", "wikipedia_list"), ("wpa_year", "wikipedia_article"),
+                 ("wd_year", "wikidata"), ("dk_llm_year", "denkmal_llm"), ("dk_year", "denkmal_text")]:
     m = b["year"].isna() & b[col].notna()
     b.loc[m, "year"] = b.loc[m, col]
     b.loc[m, "year_source"] = src
@@ -235,6 +297,9 @@ b["year_confidence"] = None
 b.loc[b.year_source == "osm", "year_confidence"] = np.where(b.loc[b.year_source == "osm", "osm_approx"] == True, "medium", "high")
 b.loc[b.year_source == "wikidata", "year_confidence"] = "high"
 b.loc[b.year_source == "wikipedia_list", "year_confidence"] = "high"
+b.loc[b.year_source == "wikipedia_article", "year_confidence"] = "high"
+b.loc[b.year_source == "denkmal_llm", "year_confidence"] = np.where(
+    b.loc[b.year_source == "denkmal_llm", "dk_llm_precision"].isin(["exact", "range"]), "high", "medium")
 b.loc[b.year_source == "denkmal_text", "year_confidence"] = np.where(
     b.loc[b.year_source == "denkmal_text", "dk_parse"] == "first_year", "low", "medium")
 b["decade"] = (b.year // 10 * 10).astype("Int64")
@@ -244,6 +309,20 @@ co = b.year.isna() & b.wp_class_only.notna()
 b.loc[co, "zensus_class_known"] = b.loc[co, "wp_class_only"]
 b.loc[co, "year_source"] = "wikipedia_list"
 b.loc[co, "year_confidence"] = "class_only"
+# decade-only from "Erbaut in den 19x0er Jahren" when the decade lies inside one census class
+def dec_class(d):
+    if pd.isna(d): return None
+    a, z = zclass(d), zclass(d + 9)
+    return a if a == z else None
+co = b.zensus_class_known.isna() & b.wpa_decade.notna()
+b.loc[co, "zensus_class_known"] = b.loc[co, "wpa_decade"].apply(dec_class)
+co = co & b.zensus_class_known.notna()
+b.loc[co, "year_source"] = "wikipedia_article"; b.loc[co, "year_confidence"] = "class_only"
+b.loc[co, "decade"] = b.loc[co, "wpa_decade"].astype(int)
+# monument texts that only say "18. Jahrhundert" etc.
+co = b.zensus_class_known.isna() & (b.dk_llm_precision == "century") & (b.dk_llm_pre1900 == True)
+b.loc[co, "zensus_class_known"] = "Vor1919"
+b.loc[co, "year_source"] = "denkmal_llm"; b.loc[co, "year_confidence"] = "class_only"
 
 # ---------------------------------------------------------------- Zensus 2022
 print("load Zensus")
@@ -344,7 +423,8 @@ cols = ["id", "lon", "lat", "addr", "type", "subtype", "subtype_raw", "footprint
         "zensus_class_est", "zensus_class_p"] + ["p_" + c for c in ZCLASSES] + [
         "nearby_housing_modal_class", "osm_id", "osm_date_raw", "wd_item", "wd_label", "wd_year",
         "is_denkmal", "dk_id", "dk_name", "dk_url", "dk_year", "dk_parse", "osm_year",
-        "wp_nr", "wp_name", "wp_bauzeit", "wp_year",
+        "wp_nr", "wp_name", "wp_bauzeit", "wp_year", "dk_llm_year", "dk_llm_precision",
+        "wpa_title", "wpa_year", "wpa_decade",
         "cell100", "geometry_source"]
 out = b[cols + ["geometry"]]
 out.to_parquet(OUT / "stage1.parquet", compression="zstd")
@@ -376,5 +456,14 @@ both = b[b.osm_year.notna() & b.dk_year.notna()]
 stats["osm_vs_denkmal"] = {"n": int(len(both)),
                            "same_decade": float(((both.osm_year // 10) == (both.dk_year // 10)).mean()) if len(both) else None,
                            "same_zensus_class": float((both.osm_year.apply(zclass) == both.dk_year.apply(zclass)).mean()) if len(both) else None}
+def agree(a, c):
+    both = b[b[a].notna() & b[c].notna()]
+    return {"n": int(len(both)),
+            "same_decade": float(((both[a] // 10) == (both[c] // 10)).mean()) if len(both) else None,
+            "same_zensus_class": float((both[a].apply(zclass) == both[c].apply(zclass)).mean()) if len(both) else None}
+stats["agreement"] = {f"{a}_vs_{c}": agree(a, c) for a, c in [
+    ("osm_year", "dk_llm_year"), ("osm_year", "dk_year_regex"), ("wd_year", "dk_llm_year"), ("wd_year", "dk_year_regex"), ("wpa_year", "dk_llm_year"),
+    ("osm_year", "wp_year"), ("osm_year", "wpa_year"), ("wp_year", "wpa_year"), ("wd_year", "wpa_year")]}
+# regex vs language model on the same monuments (regex re-run, before it was blanked)
 json.dump(stats, open(OUT / "coverage_stats.json", "w"), indent=2, default=str, ensure_ascii=False)
 print(json.dumps(stats, indent=2, default=str, ensure_ascii=False))

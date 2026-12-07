@@ -74,7 +74,13 @@ b["n_addr"] = j.groupby("index_right").size().reindex(b.index).fillna(0).astype(
 first_addr = j.drop_duplicates("index_right").set_index("index_right")
 b["addr"] = b["addr"].fillna((first_addr.street + " " + first_addr.hn).reindex(b.index))
 MAIN_MIN_M2 = 60
-b["is_main"] = (b.n_addr > 0) | (b.footprint_m2 >= MAIN_MIN_M2)
+# parts of one building: a footprint without address that touches an addressed footprint is treated as a part
+# of that building (ALKIS often splits one house into several polygons), not as a separate main building
+has_a = b.n_addr > 0
+buf = gpd.GeoDataFrame(geometry=b.geometry.buffer(0.3), crs=b.crs)
+tj = gpd.sjoin(buf[~has_a.values], b.loc[has_a, ["geometry"]], predicate="intersects")
+b["part_of_addressed"] = b.index.isin(tj.index.unique())
+b["is_main"] = has_a | ((b.footprint_m2 >= MAIN_MIN_M2) & ~b.part_of_addressed)
 main_res = res & b.is_main.values
 print("  main residential:", int(main_res.sum()), " auxiliary residential:", int((res & ~b.is_main.values).sum()))
 
@@ -108,6 +114,15 @@ s2020 = np.where(gs[2020] > 0, gs[2020], np.nan)
 for e in [1975, 1990, 2000, 2010]:
     b[f"ghsl_share_{e}"] = np.round(gs[e] / s2020, 3)
 b["ghsl_built_m2_2020"] = gs[2020]
+
+# ------------------------------------------------------------------ step 6: presence on the 1952/53 aerial photos
+HIST_LO, HIST_HI = 0.1, 0.9  # replaced below by thresholds validated in hist_presence.eval.json if present
+hp = IN / "hist_presence.parquet"
+if hp.exists():
+    h = pd.read_parquet(hp)
+    b["hist1953_p"] = b["id"].map(h.set_index("id").hist1953_p)
+else:
+    b["hist1953_p"] = np.nan
 
 # ------------------------------------------------------------------ step 2: Bebauungsplaene
 print("step 2: B-Plaene")
@@ -157,7 +172,7 @@ b["f_floors"] = b.floors
 b["f_n_addr"] = b.n_addr
 FEATS = ["f_area", "f_perimeter", "f_compact", "f_rect", "f_nvert", "f_elong", "f_nn_dist", "f_n_50m",
          "f_meanarea_50m", "f_n_150m", "f_meanarea_150m", "f_dist_center", "f_height", "f_floors", "f_n_addr",
-         "wsf_first_year", "wsf_share_settled_1985_150m", "ghsl_share_1975", "ghsl_share_1990",
+         "wsf_first_year", "wsf_share_settled_1985_150m", "hist1953_p", "ghsl_share_1975", "ghsl_share_1990",
          "ghsl_share_2000", "ghsl_share_2010", "ghsl_built_m2_2020", "bplan_year"]
 
 # ------------------------------------------------------------------ Zensus
@@ -295,6 +310,87 @@ pri = cell_prior(subtract_known=True)
 post = np.full((len(b), K), np.nan)
 post[main_res] = post_from(pri[main_res], LR[main_res], TAU)
 
+# ------------------------------------------------------------------ step 2: second census classification
+# Zensus 2022 also publishes buildings by "Baujahresklassen" with different class limits. Estimating both and
+# intersecting the two intervals narrows the age range (e.g. <1919 -> <=1859 or 1860-1918).
+print("step 2: second classification (Baujahresklassen)")
+BJ = ["a1859undfrueher", "a1860bis1918", "a1919bis1948", "a1949bis1957", "a1958bis1968", "a1969bis1978",
+      "a1979bis1983", "a1984bis1994", "a1995bis2001", "a2002bis2009", "a2010bis2022"]
+BJ_LO = np.array([1000, 1860, 1919, 1949, 1958, 1969, 1979, 1984, 1995, 2002, 2010])
+BJ_HI = np.array([1859, 1918, 1948, 1957, 1968, 1978, 1983, 1994, 2001, 2009, 2022])
+KB = len(BJ)
+def load_zc(path, cols):
+    z = pd.read_csv(path, sep=";", dtype=str)
+    for c in ["Insgesamt_Gebaeude"] + cols:
+        z[c] = pd.to_numeric(z[c].str.replace("–", "0"), errors="coerce").fillna(0)
+    return z.rename(columns={z.columns[0]: "cell"}).set_index("cell")
+bdir = IN / "zensus/bjk"
+y100 = load_zc(bdir / "Zensus2022_Baujahresklassen_100m-Gitter.csv", BJ); y100 = y100[y100.index.isin(b.cell100)]
+y1k = load_zc(bdir / "Zensus2022_Baujahresklassen_1km-Gitter.csv", BJ); y1k = y1k[y1k.index.isin(b.cell1k)]
+cityb = y100[BJ].sum(); cityb_p = (cityb / cityb.sum()).values
+def bj_of(year):
+    if pd.isna(year): return -1
+    return int(np.searchsorted(BJ_HI, year))  # first class whose upper limit >= year
+kyear = b.year.where(b.known_cls.notna())
+known_bj = np.array([bj_of(v) for v in kyear])
+yp = y100[BJ].div(y100[BJ].sum(1).replace(0, np.nan), axis=0)
+homb = yp[(yp.max(1) >= 0.9) & (y100.Insgesamt_Gebaeude >= 3)].idxmax(1).map({c: i for i, c in enumerate(BJ)})
+pseudo_bj = b.cell100.map(homb).where(main_res).fillna(-1).astype(int).values
+lab_bj = np.where(main_res & (known_bj >= 0), known_bj, pseudo_bj)
+trb = lab_bj >= 0
+yb = lab_bj[trb]
+oofb = np.zeros((int(trb.sum()), KB))
+for tr_i, te_i in GroupKFold(n_splits=5).split(X[trb], yb, b.cell1k.values[trb]):
+    m = make_model().fit(X[trb][tr_i], yb[tr_i])
+    pr = np.zeros((len(te_i), KB)); pr[:, m.classes_] = m.predict_proba(X[trb][te_i]); oofb[te_i] = pr
+mb = make_model().fit(X[trb], yb)
+PB = np.zeros((len(b), KB)); PB[:, mb.classes_] = mb.predict_proba(X); PB[trb] = oofb
+LRB = PB / np.maximum(PB.mean(0, keepdims=True), 1e-9)
+def smooth_b(cnt):
+    cnt = np.clip(np.asarray(cnt, float), 0, None)
+    return (cnt + ALPHA * cityb_p) / (cnt.sum(-1, keepdims=True) + ALPHA)
+def prior_b(subtract_known):
+    kn = (known_bj >= 0) & main_res
+    sub = pd.crosstab(b.cell100[kn], known_bj[kn]).reindex(columns=range(KB), fill_value=0) if subtract_known else None
+    pri_ = np.full((len(b), KB), np.nan)
+    for cell, ix in b.index[main_res].groupby(b.cell100[main_res]).items():
+        ix = np.asarray(ix)
+        if cell in y100.index and y100.loc[cell, BJ].sum() > 0:
+            cnt = y100.loc[cell, BJ].values.astype(float)
+            if sub is not None and cell in sub.index:
+                cnt2 = cnt - sub.loc[cell].values
+                cnt = cnt2 if np.clip(cnt2, 0, None).sum() > 0 else cnt
+        else:
+            cc = b.cell1k[ix[0]]
+            cnt = y1k.loc[cc, BJ].values.astype(float) if cc in y1k.index else cityb.values.astype(float)
+            cnt = cnt / max(cnt.sum(), 1) * len(ix)
+        pri_[ix] = smooth_b(cnt)
+    return pri_
+dec_lo = np.array([CLASS_START[c] if CLASS_START[c] else 1000 for c in ZCLASSES])
+dec_hi = np.array([CLASS_END[c] if CLASS_END[c] < 2100 else 2022 for c in ZCLASSES])
+def intersect(kd, kb):
+    lo = np.maximum(dec_lo[kd], BJ_LO[kb]); hi = np.minimum(dec_hi[kd], BJ_HI[kb])
+    ok = lo <= hi
+    return np.where(ok, lo, dec_lo[kd]), np.where(ok, hi, dec_hi[kd]), ok
+# evaluation on known years (not subtracted)
+pbe = post_from(prior_b(False)[ev], LRB[ev], TAU)
+pde = post_from(pri_e[ev], LR[ev], TAU)
+kd, kb = pde.argmax(1), pbe.argmax(1)
+lo_, hi_, ok_ = intersect(kd, kb)
+ty = b.year.values[ev]
+hasy = ~np.isnan(ty)
+eval_bj = {"n_with_year": int(hasy.sum()),
+           "bj_class_accuracy": float((kb[hasy] == np.array([bj_of(v) for v in ty[hasy]])).mean()),
+           "decade_interval_contains_year": float(((dec_lo[kd] <= ty) & (ty <= dec_hi[kd]))[hasy].mean()),
+           "refined_interval_contains_year": float(((lo_ <= ty) & (ty <= hi_))[hasy].mean()),
+           "share_refined": float(ok_.mean()),
+           "median_width_decade": float(np.median((dec_hi[kd] - dec_lo[kd])[hasy & (kd > 0)])),
+           "median_width_refined": float(np.median((hi_ - lo_)[hasy & (kd > 0)]))}
+print("  eval second classification:", eval_bj)
+priB = prior_b(True)
+postB = np.full((len(b), KB), np.nan)
+postB[main_res] = post_from(priB[main_res], LRB[main_res], TAU)
+
 # ------------------------------------------------------------------ WSF as lower bound: when is it reliable?
 lab_hi = label.map(CLASS_END)
 w = b.wsf_first_year
@@ -337,6 +433,24 @@ b.loc[~known_mask, "age_class_basis"] = np.where(new_cls[~known_mask].notna(), "
 pa = np.array([post[i, k] if k >= 0 else np.nan for i, k in enumerate(cls)])
 b["age_class_p"] = np.round(np.where(known_mask, np.nan, pa), 3)
 
+# refined interval (step 2): intersection of decade class and Baujahresklasse estimates
+b["age_from"] = np.nan; b["age_to"] = np.nan
+est = has_post & ~known_mask
+hb = ~np.isnan(postB).any(1)
+kd_all = cls.copy(); kb_all = np.where(hb, np.nan_to_num(postB).argmax(1), -1)
+sel = est & hb & (kd_all >= 0)
+lo_a, hi_a, ok_a = intersect(kd_all[sel], kb_all[sel])
+b.loc[sel, "age_from"] = lo_a; b.loc[sel, "age_to"] = hi_a
+sel2 = est & ~sel & (kd_all >= 0)
+b.loc[sel2, "age_from"] = dec_lo[kd_all[sel2]]; b.loc[sel2, "age_to"] = dec_hi[kd_all[sel2]]
+ky = known_mask & b.year.notna().values
+b.loc[ky, "age_from"] = b.year[ky]; b.loc[ky, "age_to"] = b.year[ky]
+kc = known_mask & b.year.isna().values & b.age_class.notna().values
+b.loc[kc, "age_from"] = b.loc[kc, "age_class"].map(LABEL2Z).map(lambda c: dec_lo[ZCLASSES.index(c)])
+b.loc[kc, "age_to"] = b.loc[kc, "age_class"].map(LABEL2Z).map(lambda c: dec_hi[ZCLASSES.index(c)])
+b.loc[b.age_from == 1000, "age_from"] = np.nan  # open lower end ("before ...")
+b["bj_class_est"] = [f"{BJ_LO[k] if k > 0 else ''}-{BJ_HI[k]}" if k >= 0 and est[i] else None for i, k in enumerate(kb_all)]
+
 # auxiliary residential buildings: class of nearest main building (within 40 m), flagged
 aux = res & ~b.is_main.values & ~known_mask
 mains = np.where(b.age_class.notna().values & b.is_main.values & res)[0]
@@ -345,20 +459,26 @@ d, i = mt.query(xy[aux], k=1)
 inh = np.where(d <= 40, b.age_class.values[mains[i]], None)
 b.loc[aux, "age_class"] = inh
 b.loc[aux, "age_class_basis"] = np.where(pd.notna(inh), "inherited:nearest_main_building", "none")
+for c in ("age_from", "age_to"):
+    b.loc[aux, c] = np.where(d <= 40, b[c].values[mains[i]], np.nan)
 
 # non-residential without known year: only bounds/context, no class
 nonres = ~res & ~known_mask
 b.loc[nonres, "age_class"] = None
 b.loc[nonres, "age_class_basis"] = "none"
+b.loc[nonres, ["age_from", "age_to"]] = np.nan
+# step 6 for buildings without a class: presence on the 1952/53 photos as a two-sided statement
+b["hist1953_says"] = np.select([b.hist1953_p >= HIST_HI, b.hist1953_p <= HIST_LO], ["built_before_1953", "built_after_1953"], None)
 
 keep = ["id", "lon", "lat", "addr", "n_addr", "type", "subtype", "subtype_raw", "is_main", "footprint_m2",
         "height", "floors", "year", "decade", "year_source", "year_confidence", "age_class", "age_class_basis",
-        "age_class_p"] + ["post_" + ZLABEL[c] for c in ZCLASSES] + [
+        "age_class_p", "age_from", "age_to", "bj_class_est", "hist1953_p", "hist1953_says", "part_of_addressed"] + ["post_" + ZLABEL[c] for c in ZCLASSES] + [
         "model_class", "cell_mode_class", "cell_mode_p", "wsf_first_year", "wsf_not_before",
         "wsf_share_settled_1985_150m", "ghsl_share_1975", "ghsl_share_1990", "ghsl_share_2000", "ghsl_share_2010",
         "bplan_nr", "bplan_title", "bplan_year", "osm_id", "osm_date_raw", "wd_item", "wd_label", "wd_year",
         "is_denkmal", "dk_id", "dk_name", "dk_url", "dk_year", "dk_parse", "osm_year",
-        "wp_nr", "wp_name", "wp_bauzeit", "wp_year", "cell100",
+        "wp_nr", "wp_name", "wp_bauzeit", "wp_year", "dk_llm_year", "dk_llm_precision",
+        "wpa_title", "wpa_year", "wpa_decade", "cell100",
         "geometry_source", "geometry"]
 outg = b[keep]
 outg.to_parquet(OUT / "frankfurt_buildings_age.parquet", compression="zstd")
@@ -383,6 +503,8 @@ stats = {
     "eval_on_known_years": eval_known,
     "proxy_eval_1km_prior": proxy_eval,
     "chosen_tau": TAU,
+    "eval_second_classification": eval_bj,
+    "hist_thresholds": [HIST_LO, HIST_HI],
     "wsf_bound_check": wsf_eval,
     "age_class_counts_main_residential": b.loc[main_res, "age_class"].value_counts().to_dict(),
     "zensus_city_distribution": {ZLABEL[c]: int(v) for c, v in city.items()},
