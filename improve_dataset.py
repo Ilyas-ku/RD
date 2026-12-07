@@ -377,7 +377,7 @@ pbe = post_from(prior_b(False)[ev], LRB[ev], TAU)
 pde = post_from(pri_e[ev], LR[ev], TAU)
 kd, kb = pde.argmax(1), pbe.argmax(1)
 lo_, hi_, ok_ = intersect(kd, kb)
-ty = b.year.values[ev]
+ty = b.year.astype(float).to_numpy()[ev]
 hasy = ~np.isnan(ty)
 eval_bj = {"n_with_year": int(hasy.sum()),
            "bj_class_accuracy": float((kb[hasy] == np.array([bj_of(v) for v in ty[hasy]])).mean()),
