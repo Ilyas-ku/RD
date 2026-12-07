@@ -278,8 +278,7 @@ by_nr = b[["dk_nr"]].reset_index().merge(wp, left_on="dk_nr", right_on="wp_nr").
 rest = wp[~wp.wp_nr.isin(by_nr.wp_nr) & wp.lat.notna()]
 wpg = gpd.GeoDataFrame(rest, geometry=gpd.points_from_xy(rest.lon, rest.lat), crs="EPSG:4326").to_crs(CRS)
 by_pt = gpd.sjoin(wpg, b[["geometry"]], predicate="within").drop_duplicates("index_right").set_index("index_right")
-wcols = ["wp_nr", "wp_name", "wp_bauzeit", "wp_year", "dk_llm_year", "dk_llm_precision",
-        "wpa_title", "wpa_year", "wpa_decade", "wp_class_only"]
+wcols = ["wp_nr", "wp_name", "wp_bauzeit", "wp_year", "wp_class_only"]
 wj = pd.concat([by_nr[wcols], by_pt[~by_pt.index.isin(by_nr.index)][wcols]])
 wj = wj[~wj.index.duplicated(keep="first")]
 b = b.join(wj)
