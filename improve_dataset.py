@@ -239,9 +239,17 @@ def smooth(cnt):
     cnt = np.clip(np.asarray(cnt, float), 0, None)
     return (cnt + ALPHA * city_p) / (cnt.sum(axis=-1, keepdims=True) + ALPHA)
 
-def post_from(prior, lr, tau):
-    po = prior * lr ** tau
+def post_from(prior, lr, tau, c=None):
+    po = prior * lr ** tau * (1.0 if c is None else c)
     return po / po.sum(axis=1, keepdims=True)
+
+def calibrate(prior, lr, tau, iters=300):
+    """Per-class factors c so that summed posteriors equal summed priors (the model alone over-predicts '<1919':
+    without this, posterior sums gave 20.3k '<1919' main buildings where the Zensus cell counts imply 14.8k)."""
+    c = np.ones(prior.shape[1])
+    for _ in range(iters):
+        c *= prior.sum(0) / post_from(prior, lr, tau, c).sum(0)
+    return c / c[0]
 
 TAUS = [0.0, 0.25, 0.5, 0.75, 1.0]
 
@@ -307,8 +315,20 @@ print("  eval on known years:", eval_known)
 
 # --- production
 pri = cell_prior(subtract_known=True)
+estm = main_res & b.known_cls.isna().values
+CAL = calibrate(pri[estm], LR[estm], TAU)
+calib = {"factors": dict(zip([ZLABEL[c] for c in ZCLASSES], np.round(CAL, 3).tolist())),
+         "sum_prior_est": dict(zip([ZLABEL[c] for c in ZCLASSES], np.round(pri[estm].sum(0)).tolist())),
+         "sum_post_uncalibrated": dict(zip([ZLABEL[c] for c in ZCLASSES], np.round(post_from(pri[estm], LR[estm], TAU).sum(0)).tolist()))}
+prc = post_from(pri_p, lr_p, TAU, CAL).argmax(1)
+calib["proxy_eval_calibrated"] = float((prc == truth_p).mean())
+calib["proxy_eval_calibrated_within_1"] = float((np.abs(prc - truth_p) <= 1).mean())
+prk = post_from(pri_e[ev], LR[ev], TAU, CAL).argmax(1)
+calib["known_eval_calibrated"] = float((prk == truth).mean())
+calib["known_eval_calibrated_post1950"] = float((prk[p50] == truth[p50]).mean())
+print("  calibration:", calib)
 post = np.full((len(b), K), np.nan)
-post[main_res] = post_from(pri[main_res], LR[main_res], TAU)
+post[main_res] = post_from(pri[main_res], LR[main_res], TAU, CAL)
 
 # ------------------------------------------------------------------ step 2: second census classification
 # Zensus 2022 also publishes buildings by "Baujahresklassen" with different class limits. Estimating both and
@@ -373,8 +393,10 @@ def intersect(kd, kb):
     ok = lo <= hi
     return np.where(ok, lo, dec_lo[kd]), np.where(ok, hi, dec_hi[kd]), ok
 # evaluation on known years (not subtracted)
-pbe = post_from(prior_b(False)[ev], LRB[ev], TAU)
-pde = post_from(pri_e[ev], LR[ev], TAU)
+priB = prior_b(True)
+CALB = calibrate(priB[estm], LRB[estm], TAU)
+pbe = post_from(prior_b(False)[ev], LRB[ev], TAU, CALB)
+pde = post_from(pri_e[ev], LR[ev], TAU, CAL)
 kd, kb = pde.argmax(1), pbe.argmax(1)
 lo_, hi_, ok_ = intersect(kd, kb)
 ty = b.year.astype(float).to_numpy()[ev]
@@ -387,9 +409,8 @@ eval_bj = {"n_with_year": int(hasy.sum()),
            "median_width_decade": float(np.median((dec_hi[kd] - dec_lo[kd])[hasy & (kd > 0)])),
            "median_width_refined": float(np.median((hi_ - lo_)[hasy & (kd > 0)]))}
 print("  eval second classification:", eval_bj)
-priB = prior_b(True)
 postB = np.full((len(b), KB), np.nan)
-postB[main_res] = post_from(priB[main_res], LRB[main_res], TAU)
+postB[main_res] = post_from(priB[main_res], LRB[main_res], TAU, CALB)
 
 # ------------------------------------------------------------------ WSF as lower bound: when is it reliable?
 lab_hi = label.map(CLASS_END)
@@ -503,6 +524,7 @@ stats = {
     "eval_on_known_years": eval_known,
     "proxy_eval_1km_prior": proxy_eval,
     "chosen_tau": TAU,
+    "calibration": calib,
     "eval_second_classification": eval_bj,
     "hist_thresholds": [HIST_LO, HIST_HI],
     "wsf_bound_check": wsf_eval,
