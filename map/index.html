@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Возраст зданий Франкфурта</title>
+<meta name="claude:search" content="Interactive map of every building footprint in Frankfurt am Main coloured by construction year, from red for the oldest to blue for the newest. Zoom, pan and hover a building to see its year or estimated interval and where the value comes from; filter by source and by year range. Resembles a German Baualterskarte (building age map) drawn on a dark night-blue ground with a long legend and histogram.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work tool, calm and exact, a planning office map
+   IDEA a Baualterskarte: the city plan where every house is inked in the colour of its decade
+   PICTURE the full-bleed map of 252 000 footprints on a night-blue ground, legend as a long bar with a histogram
+   COLOUR navy #0b1433 ground in both themes; ramp red #b3202a > #e8452c > #f39c4a > #f7e463 > #9be08a > #4fc1c6 > #8fb4ff; unknown #26315a
+   TYPE Red Hat Display 800 + Red Hat Text
+   LAYOUT map fills the screen; title and controls in a panel top-left; legend across the bottom; phone: panel collapses to a bar */
+:root{color-scheme:dark;--bg:#0b1433;--ink:#eef1fb;--mut:#a9b3d6;--line:#2b3970;--panel:rgba(11,20,51,.88)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Red Hat Text",system-ui,sans-serif;overflow:hidden}
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#map.drag{cursor:grabbing}
+.panel{position:absolute;left:16px;top:16px;width:min(360px,calc(100% - 32px));background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;backdrop-filter:blur(6px)}
+h1{font:800 clamp(24px,3vw,32px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
+.lead{margin:0 0 12px;color:var(--mut);font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin:0 0 12px}
+.stats b{display:block;font:700 20px/1.1 "Red Hat Display",sans-serif;font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--mut)}
+fieldset{border:0;margin:0 0 10px;padding:0}
+legend{font-weight:600;font-size:14px;margin-bottom:4px}
+label.ck{display:flex;align-items:center;gap:8px;min-height:32px;font-size:14px;cursor:pointer}
+label.ck input{width:18px;height:18px;flex:none;accent-color:#4fc1c6}
+.sw{width:12px;height:12px;border-radius:2px;flex:none}
+.range{display:flex;gap:10px;align-items:center;font-size:14px}
+.range input{width:84px;font:16px "Red Hat Text",sans-serif;background:#111d47;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.range input:focus-visible,button:focus-visible,label.ck input:focus-visible{outline:2px solid #f7e463;outline-offset:2px}
+.note{font-size:13px;color:var(--mut);margin:10px 0 0}
+#toggle{display:none}
+.zoom{position:absolute;right:16px;top:16px;display:grid;gap:6px}
+button{font:600 18px "Red Hat Text",sans-serif;width:44px;height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{background:#17255a}
+.leg{position:absolute;left:16px;right:16px;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px 8px}
+.leg .fig{position:relative;height:78px}
+.leg svg{position:absolute;inset:0;width:100%;height:100%}
+.leg svg text{fill:var(--mut);font-size:12px;font-family:"Red Hat Text",sans-serif}
+#tip{position:absolute;pointer-events:none;background:#f4f6fd;color:#0b1433;border-radius:8px;padding:10px 12px;font-size:14px;max-width:290px;box-shadow:0 6px 20px rgba(0,0,0,.35);display:none}
+#tip b{font:800 18px/1.15 "Red Hat Display",sans-serif;display:block}
+#tip .y{font:800 26px/1.1 "Red Hat Display",sans-serif;font-variant-numeric:tabular-nums}
+#tip small{display:block;color:#3b456e;margin-top:4px}
+#load{position:absolute;inset:0;display:grid;place-items:center;font:700 20px "Red Hat Display",sans-serif;color:var(--mut)}
+@media(max-width:600px){
+.panel{padding:12px 14px}
+.panel .body{display:none}
+.panel.open .body{display:block}
+#toggle{display:inline-block;width:auto;padding:0 12px;font-size:14px;height:36px;margin-top:4px}
+.stats b{font-size:17px}
+.zoom{top:auto;bottom:126px}
+.leg .fig{height:64px}
+}
+</style>
+</head>
+<body>
+<canvas id="map" aria-label="Карта зданий Франкфурта, окрашенных по году постройки"></canvas>
+<div id="load">Загрузка данных…</div>
+<div class="panel" id="panel">
+  <h1>Год постройки зданий Франкфурта</h1>
+  <p class="lead">Каждый контур окрашен по году постройки: точному, если он известен, иначе по середине оценённого интервала.</p>
+  <button id="toggle" type="button" aria-expanded="false">Фильтры и цифры</button>
+  <div class="body">
+    <div class="stats" id="stats"></div>
+    <fieldset>
+      <legend>Откуда значение</legend>
+      <label class="ck"><input type="checkbox" id="k1" checked>Год из источника (OSM, Википедия, реестр памятников)</label>
+      <label class="ck"><input type="checkbox" id="k3" checked>Оценка: перепись + модель</label>
+      <label class="ck"><input type="checkbox" id="k4" checked>Взято от соседнего основного здания</label>
+      <label class="ck"><input type="checkbox" id="k0" checked><span class="sw" style="background:#26315a"></span>Нет данных</label>
+    </fieldset>
+    <fieldset>
+      <legend>Годы</legend>
+      <div class="range"><input id="y1" type="number" inputmode="numeric" min="1000" max="2026" value="1000" aria-label="с года"> — <input id="y2" type="number" inputmode="numeric" min="1000" max="2026" value="2026" aria-label="по год"></div>
+    </fieldset>
+    <p class="note">Наведите или нажмите на здание, чтобы увидеть год и его источник. Оценки — вероятностные: точный класс верен примерно в 65% случаев.</p>
+  </div>
+</div>
+<div class="zoom"><button id="zin" type="button" aria-label="Приблизить">+</button><button id="zout" type="button" aria-label="Отдалить">−</button><button id="zhome" type="button" aria-label="Весь город">⌂</button></div>
+<div class="leg"><div class="fig"><svg id="hist"></svg></div></div>
+<div id="tip"></div>
+<script>
+{
+const STOPS=[[1840,"#8e1a24"],[1900,"#e8452c"],[1930,"#f39c4a"],[1955,"#f7e463"],[1975,"#9be08a"],[1995,"#4fc1c6"],[2026,"#8fb4ff"]];
+const NONE="#26315a",Y0=1840,Y1=2026,BIN=2,NB=Math.ceil((Y1-Y0+1)/BIN);
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function rampRGB(y){y=Math.max(Y0,Math.min(Y1,y));for(let i=1;i<STOPS.length;i++){const[a,ca]=STOPS[i-1],[b,cb]=STOPS[i];if(y<=b){const t=(y-a)/(b-a),A=hex(ca),B=hex(cb);return A.map((v,j)=>Math.round(v+(B[j]-v)*t))}}return hex(STOPS[STOPS.length-1][1])}
+const binColor=[...Array(NB)].map((_,k)=>`rgb(${rampRGB(Y0+k*BIN+BIN/2).join(",")})`);
+const $=id=>document.getElementById(id);
+const cv=$("map"),ctx=cv.getContext("2d"),tip=$("tip"),load=$("load");
+let M,coords,partB,partN,partStart,disp,lo,hi,kind,pp,flags,src,addr=null;
+let paths=[],pathNone=null,view={s:1,x:0,y:0},grid=null,GS=100;
+const fmt=n=>n.toLocaleString("ru-RU");
+
+async function fetchBytes(url,label){
+  const r=await fetch(url);if(!r.ok)throw new Error(url+" "+r.status);
+  const rd=r.body.getReader();const parts=[];let got=0;
+  for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;load.textContent=`${label}: ${(got/1048576).toFixed(1)} МБ`}
+  const out=new Uint8Array(got);let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out.buffer}
+
+function arr(buf,name){const a=M.arrays[name];const T={uint8:Uint8Array,uint16:Uint16Array,uint32:Uint32Array}[a.type];return new T(buf,a.offset,a.length)}
+
+function visible(i){const k=kind[i],y1=+$("y1").value||1000,y2=+$("y2").value||2026;
+  const on=(k===1||k===2)?$("k1").checked:k===3?$("k3").checked:k===4?$("k4").checked:$("k0").checked;
+  if(!on)return false;if(k===0)return true;
+  const a=lo[i]||disp[i],b=hi[i]||disp[i];return b>=y1&&a<=y2}
+
+function buildPaths(){
+  paths=[...Array(NB)].map(()=>new Path2D());pathNone=new Path2D();
+  const bins=new Int32Array(NB),vis=new Uint8Array(M.n);
+  for(let i=0;i<M.n;i++)vis[i]=visible(i)?1:0;
+  for(let p=0;p<M.parts;p++){const i=partB[p];if(!vis[i])continue;
+    const d=disp[i],P=d?paths[Math.min(NB-1,Math.max(0,Math.floor((d-Y0)/BIN)))]:pathNone;
+    let o=partStart[p]*2;const n=partN[p];P.moveTo(coords[o],M.hy-coords[o+1]);
+    for(let j=1;j<n;j++){o+=2;P.lineTo(coords[o],M.hy-coords[o+1])}P.closePath()}
+  stats(vis);drawHist(vis);draw()}
+
+function stats(vis){let t=0,k1=0,k3=0,k4=0,k0=0;
+  for(let i=0;i<M.n;i++){if(!vis[i])continue;t++;const k=kind[i];if(k===1||k===2)k1++;else if(k===3)k3++;else if(k===4)k4++;else k0++}
+  $("stats").innerHTML=[[t,"зданий на карте"],[k1,"год из источника"],[k3,"оценено"],[k4+k0,"от соседа или без данных"]].map(([v,l])=>`<div><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}
+
+function resize(){const r=devicePixelRatio||1;cv.width=innerWidth*r;cv.height=innerHeight*r;draw()}
+function home(){const pr=$("panel").getBoundingClientRect(),lg=document.querySelector(".leg").getBoundingClientRect(),wide=innerWidth>600;
+  const L=wide?pr.right+8:0,T=wide?0:pr.bottom+8,R=wide?innerWidth-64:innerWidth,B=lg.top-8;
+  const s=Math.min((R-L)/(M.bw),(B-T)/(M.bh))*0.96;view.s=s;view.x=L+((R-L)-M.bw*s)/2-M.bx*s;view.y=T+((B-T)-M.bh*s)/2-M.by*s;draw()}
+let raf=0;function draw(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;render()})}
+function render(){const r=devicePixelRatio||1;ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#0b1433";ctx.fillRect(0,0,cv.width,cv.height);
+  if(!paths.length)return;ctx.setTransform(view.s*r,0,0,view.s*r,view.x*r,view.y*r);
+  ctx.fillStyle=NONE;ctx.fill(pathNone);
+  for(let k=0;k<NB;k++){ctx.fillStyle=binColor[k];ctx.fill(paths[k])}
+  if(sel>=0){ctx.lineWidth=2/view.s;ctx.strokeStyle="#fff";ctx.stroke(partPath(sel))}}
+
+function partPath(i){const P=new Path2D();for(let p=bStart[i];p<bStart[i+1];p++){let o=partStart[p]*2;P.moveTo(coords[o],M.hy-coords[o+1]);for(let j=1;j<partN[p];j++){o+=2;P.lineTo(coords[o],M.hy-coords[o+1])}P.closePath()}return P}
+
+let bStart;
+function buildGrid(){const gw=Math.ceil(M.w/GS),gh=Math.ceil(M.h/GS);grid=new Map();
+  for(let p=0;p<M.parts;p++){let o=partStart[p]*2,mnx=1e9,mny=1e9,mxx=-1e9,mxy=-1e9;
+    for(let j=0;j<partN[p];j++,o+=2){const x=coords[o],y=M.hy-coords[o+1];if(x<mnx)mnx=x;if(x>mxx)mxx=x;if(y<mny)mny=y;if(y>mxy)mxy=y}
+    for(let gx=Math.floor(mnx/GS);gx<=Math.floor(mxx/GS);gx++)for(let gy=Math.floor(mny/GS);gy<=Math.floor(mxy/GS);gy++){const key=gx*100000+gy;let c=grid.get(key);if(!c)grid.set(key,c=[]);c.push(p)}}}
+function inside(p,x,y){let o=partStart[p]*2,n=partN[p],c=false;for(let j=0,k=n-1;j<n;k=j++){const xi=coords[o+2*j],yi=M.hy-coords[o+2*j+1],xj=coords[o+2*k],yj=M.hy-coords[o+2*k+1];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c}return c}
+function pick(cx,cy){const x=(cx-view.x)/view.s,y=(cy-view.y)/view.s;const c=grid.get(Math.floor(x/GS)*100000+Math.floor(y/GS));if(!c)return -1;
+  for(let q=c.length-1;q>=0;q--){const p=c[q];if(inside(p,x,y)&&visibleCache[partB[p]])return partB[p]}return -1}
+let visibleCache;
+
+const BASIS={1:"Год из источника",2:"Век из источника",3:"Оценка: перепись Zensus + модель",4:"Взято от ближайшего основного здания",0:"Нет данных"};
+const SRC={osm:"OpenStreetMap",wikipedia_list:"список памятников Википедии",wikipedia_article:"статья Википедии",wikidata:"Wikidata",denkmal_llm:"текст реестра памятников",denkmal_text:"текст реестра памятников"};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let sel=-1;
+function showTip(i,cx,cy){if(i<0){tip.style.display="none";if(sel>=0){sel=-1;draw()}return}
+  if(sel!==i){sel=i;draw()}
+  const k=kind[i];let y;
+  if(k===1)y=String(disp[i]);else if(k===0)y="—";else if(!lo[i])y=`до ${hi[i]+1}`;else if(lo[i]===hi[i])y=String(lo[i]);else y=`${lo[i]}–${hi[i]}`;
+  const a=addr&&addr[i]?addr[i]:"";const f=flags[i];
+  const lines=[BASIS[k]+(k===1&&src[i]?`: ${SRC[M.src_names[src[i]]]||""}`:"")];
+  if(k===3&&pp[i]<=100)lines.push(`вероятность класса ${pp[i]}%`);
+  if(f&2)lines.push("стоит на аэрофото 1952/53");else if(f&4)lines.push("на аэрофото 1952/53 его нет");
+  if(f&8)lines.push("в 1953 году на этом месте руина");
+  if(f&1)lines.push("нежилое здание");
+  tip.innerHTML=`${a?`<b>${esc(a)}</b>`:""}<div class="y">${esc(y)}</div>${lines.map(l=>`<small>${esc(l)}</small>`).join("")}`;
+  tip.style.display="block";const W=tip.offsetWidth,H=tip.offsetHeight;
+  tip.style.left=Math.min(innerWidth-W-8,cx+14)+"px";tip.style.top=Math.max(8,Math.min(innerHeight-H-8,cy-H-10))+"px"}
+
+function drawHist(vis){const s=$("hist");const W=s.clientWidth,H=s.clientHeight;if(!W)return;
+  const c=new Float64Array(NB),ck=new Float64Array(NB);
+  for(let i=0;i<M.n;i++){if(!vis[i]||!disp[i])continue;const b=Math.min(NB-1,Math.max(0,Math.floor((disp[i]-Y0)/BIN)));c[b]++;if(kind[i]===1)ck[b]++}
+  const top=4,bar=12,base=H-bar-18,mx=Math.max(...c)||1,bw=W/NB;
+  let g="";for(let k=0;k<NB;k++){const h=(base-top)*Math.sqrt(c[k]/mx),hk=(base-top)*Math.sqrt(ck[k]/mx);
+    g+=`<rect x="${(k*bw).toFixed(1)}" y="${(base-h).toFixed(1)}" width="${Math.max(1,bw-.5).toFixed(1)}" height="${h.toFixed(1)}" fill="${binColor[k]}" opacity=".55"/>`;
+    if(hk>0)g+=`<rect x="${(k*bw).toFixed(1)}" y="${(base-hk).toFixed(1)}" width="${Math.max(1,bw-.5).toFixed(1)}" height="${hk.toFixed(1)}" fill="${binColor[k]}"/>`;
+    g+=`<rect x="${(k*bw).toFixed(1)}" y="${base+2}" width="${(bw+.6).toFixed(1)}" height="${bar}" fill="${binColor[k]}"/>`}
+  const ticks=W<520?[1850,1900,1950,2000]:[1850,1875,1900,1925,1950,1975,2000,2025];
+  for(const t of ticks){const x=(t-Y0)/(Y1-Y0+1)*W;g+=`<text x="${x.toFixed(1)}" y="${H-2}" text-anchor="middle">${t}</text>`}
+  g+=`<text x="${W-4}" y="14" text-anchor="end">${W<520?"зданий по годам":"зданий по годам · яркая часть — год из источника · шкала по корню"}</text>`;
+  g+=`<text x="4" y="14">${W<520?"до 1860 →":"до 1860 и «до 1919» показаны на 1840 и 1895"}</text>`;
+  s.innerHTML=g}
+
+// interaction
+const ptrs=new Map();let last=null,moved=false,pinch=null;
+cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);moved=false;cv.classList.add("drag");
+  if(ptrs.size===2){const[a,b]=[...ptrs.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),s:view.s,x:view.x,y:view.y,cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2}}});
+cv.addEventListener("pointermove",e=>{if(!ptrs.has(e.pointerId)){if(e.pointerType==="mouse"&&grid)showTip(pick(e.clientX,e.clientY),e.clientX,e.clientY);return}
+  const pr=ptrs.get(e.pointerId);const dx=e.clientX-pr[0],dy=e.clientY-pr[1];ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(Math.abs(dx)+Math.abs(dy)>1)moved=true;
+  if(ptrs.size===2&&pinch){const[a,b]=[...ptrs.values()];const d=Math.hypot(a[0]-b[0],a[1]-b[1]);const f=d/pinch.d;view.s=pinch.s*f;view.x=pinch.cx-(pinch.cx-pinch.x)*f;view.y=pinch.cy-(pinch.cy-pinch.y)*f}
+  else{view.x+=dx;view.y+=dy}tip.style.display="none";draw()});
+const up=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;cv.classList.remove("drag");if(!moved&&grid&&e.type==="pointerup")showTip(pick(e.clientX,e.clientY),e.clientX,e.clientY)};
+cv.addEventListener("pointerup",up);cv.addEventListener("pointercancel",up);
+cv.addEventListener("pointerleave",e=>{if(e.pointerType==="mouse")showTip(-1)});
+function zoomAt(f,cx,cy){view.x=cx-(cx-view.x)*f;view.y=cy-(cy-view.y)*f;view.s*=f;draw()}
+cv.addEventListener("wheel",e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*0.0015),e.clientX,e.clientY)},{passive:false});
+$("zin").onclick=()=>zoomAt(1.6,innerWidth/2,innerHeight/2);$("zout").onclick=()=>zoomAt(1/1.6,innerWidth/2,innerHeight/2);$("zhome").onclick=()=>home();
+$("toggle").onclick=()=>{const p=$("panel");p.classList.toggle("open");$("toggle").setAttribute("aria-expanded",p.classList.contains("open"))};
+let tmr=0;const refilter=()=>{clearTimeout(tmr);tmr=setTimeout(()=>{visibleCache=new Uint8Array(M.n);for(let i=0;i<M.n;i++)visibleCache[i]=visible(i)?1:0;buildPaths()},150)};
+["k1","k3","k4","k0","y1","y2"].forEach(id=>$(id).addEventListener(id[0]==="y"?"input":"change",refilter));
+const ro=new ResizeObserver(()=>{resize();if(visibleCache)drawHist(visibleCache)});
+
+(async()=>{try{
+  M=await (await fetch("data/meta.json")).json();M.hy=M.h;
+  const b64=new TextDecoder().decode(await fetchBytes("data/buildings.gz.b64.txt","Загрузка контуров"));
+  load.textContent="Распаковка…";
+  const bin=Uint8Array.from(atob(b64.trim()),c=>c.charCodeAt(0));
+  const buf=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  coords=arr(buf,"coords");partB=arr(buf,"part_b");partN=arr(buf,"part_n");disp=arr(buf,"disp");lo=arr(buf,"lo");hi=arr(buf,"hi");
+  kind=arr(buf,"kind");pp=arr(buf,"p");flags=arr(buf,"flags");src=arr(buf,"src");
+  partStart=new Uint32Array(M.parts);let o=0;for(let p=0;p<M.parts;p++){partStart[p]=o;o+=partN[p]}
+  bStart=new Uint32Array(M.n+1).fill(0);{const cnt=new Uint32Array(M.n+1);for(let p=0;p<M.parts;p++)cnt[partB[p]+1]++;for(let i=0;i<M.n;i++)cnt[i+1]+=cnt[i];bStart=cnt}
+  {const xs=[],ys=[];for(let p=0;p<M.parts;p+=7){const o=partStart[p]*2;xs.push(coords[o]);ys.push(M.hy-coords[o+1])}
+   xs.sort((a,b)=>a-b);ys.sort((a,b)=>a-b);const q=(a,f)=>a[Math.floor(f*(a.length-1))];
+   M.bx=q(xs,.002);M.by=q(ys,.002);M.bw=q(xs,.998)-M.bx;M.bh=q(ys,.998)-M.by}
+  load.textContent="Рисую…";ro.observe(document.body);resize();home();
+  visibleCache=new Uint8Array(M.n).fill(1);buildPaths();load.remove();
+  setTimeout(()=>{buildGrid();fetch("data/addr.json").then(r=>r.json()).then(a=>{addr=a})},50);
+}catch(err){load.textContent="Не удалось загрузить данные: "+err.message}})();
+}
+</script>
+</body>
+</html>
