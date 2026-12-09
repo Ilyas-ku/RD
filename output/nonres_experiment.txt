@@ -1,0 +1,39 @@
+all: n=3378 acc=0.603 within1=0.734 base(majority <1919)=0.553
+   p>=0.5: n=3120 (92%) acc=0.634 within1=0.761
+   p>=0.6: n=2882 (85%) acc=0.658 within1=0.778
+   p>=0.7: n=2689 (80%) acc=0.682 within1=0.792
+   p>=0.8: n=2469 (73%) acc=0.705 within1=0.808
+   p>=0.9: n=2150 (64%) acc=0.735 within1=0.827
+monument-sourced: n=2470 acc=0.661 within1=0.800 base(majority <1919)=0.628
+   p>=0.5: n=2313 (94%) acc=0.686 within1=0.823
+   p>=0.6: n=2137 (87%) acc=0.709 within1=0.838
+   p>=0.7: n=1987 (80%) acc=0.736 within1=0.853
+   p>=0.8: n=1832 (74%) acc=0.760 within1=0.868
+   p>=0.9: n=1613 (65%) acc=0.786 within1=0.883
+osm/wikidata/article: n=908 acc=0.444 within1=0.552 base(majority <1919)=0.348
+   p>=0.5: n=807 (89%) acc=0.486 within1=0.585
+   p>=0.6: n=745 (82%) acc=0.509 within1=0.607
+   p>=0.7: n=702 (77%) acc=0.527 within1=0.623
+   p>=0.8: n=637 (70%) acc=0.545 within1=0.636
+   p>=0.9: n=537 (59%) acc=0.581 within1=0.655
+pred dist (oof) vs truth: [2510, 286, 65, 137, 18, 113, 193, 12, 14, 30] [1867, 338, 202, 304, 181, 170, 179, 30, 51, 56]
+unknown nonres n= 49654  pred dist: [34141, 6615, 1174, 4396, 547, 177, 840, 285, 440, 1039]  p>=0.8: 30681
+all-trained pred dist: [34141, 6615, 1174, 4396, 547, 177, 840, 285, 440, 1039]
+  among CNN 'after 1953' (n=13775): predicted pre-1950 share 0.520
+  among CNN 'before 1953' (n=4648): predicted post-1950 share 0.020
+osm-only-trained pred dist: [28067, 1870, 1138, 3825, 686, 374, 3183, 2250, 4682, 3579]
+  among CNN 'after 1953' (n=13775): predicted pre-1950 share 0.151
+  among CNN 'before 1953' (n=4648): predicted post-1950 share 0.028
+---- post-1950 only model
+all: n=1173 acc=0.432 within1=0.645 majority=0.259
+   p>=0.5: n=951 acc=0.492 within1=0.688
+   p>=0.7: n=671 acc=0.581 within1=0.760
+   p>=0.9: n=388 acc=0.696 within1=0.827
+monument: n=632 acc=0.528 within1=0.786 majority=0.424
+   p>=0.5: n=524 acc=0.613 within1=0.845
+   p>=0.7: n=394 acc=0.713 within1=0.924
+   p>=0.9: n=248 acc=0.810 within1=0.972
+osm/wd: n=541 acc=0.320 within1=0.481 majority=0.067
+   p>=0.5: n=427 acc=0.344 within1=0.494
+   p>=0.7: n=277 acc=0.394 within1=0.527
+   p>=0.9: n=140 acc=0.493 within1=0.571

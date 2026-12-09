@@ -10,6 +10,7 @@ Adds to the output of build_dataset.py:
 Usage: python improve_dataset.py <input_dir> <stage1_parquet> <output_dir>
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -174,6 +175,13 @@ FEATS = ["f_area", "f_perimeter", "f_compact", "f_rect", "f_nvert", "f_elong", "
          "f_meanarea_50m", "f_n_150m", "f_meanarea_150m", "f_dist_center", "f_height", "f_floors", "f_n_addr",
          "wsf_first_year", "wsf_share_settled_1985_150m", "hist1953_p", "ghsl_share_1975", "ghsl_share_1990",
          "ghsl_share_2000", "ghsl_share_2010", "ghsl_built_m2_2020", "bplan_year"]
+# FEATSET=building: only properties of the building itself (no neighbourhood / area features that duplicate the
+# information already in the Zensus cell prior)
+FEATSET = os.environ.get("FEATSET", "building")
+if FEATSET == "building":
+    FEATS = ["f_area", "f_perimeter", "f_compact", "f_rect", "f_nvert", "f_elong", "f_height", "f_floors",
+             "f_n_addr", "wsf_first_year", "hist1953_p"]
+print("  feature set:", FEATSET, FEATS)
 
 # ------------------------------------------------------------------ Zensus
 print("zensus")
@@ -483,6 +491,39 @@ b.loc[aux, "age_class_basis"] = np.where(pd.notna(inh), "inherited:nearest_main_
 for c in ("age_from", "age_to"):
     b.loc[aux, c] = np.where(d <= 40, b[c].values[mains[i]], np.nan)
 
+# step 5: housing estates (siedlungen.py). Residential buildings inside an estate polygon get the estate's construction
+# period, but only where the 1952/53 photo agrees (estate finished before 1953 -> building visible, p>=HIST_HI;
+# estate started after 1953 -> building absent, p<=HIST_LO). Later infill and older houses inside the polygon stay as they were.
+b["estate"] = None
+ep = IN / "sied/estates.geojson"
+estate_stats = {}
+if ep.exists():
+    E = gpd.read_file(ep).to_crs(b.crs)
+    je = gpd.sjoin(gpd.GeoDataFrame(geometry=cen, crs=b.crs), E[["name", "y0", "y1", "period", "geometry"]], predicate="within")
+    je = je[~je.index.duplicated()]
+    hp_ = b.hist1953_p.reindex(je.index)
+    agree = np.where(je.y1 <= 1952, hp_ >= HIST_HI, np.where(je.y0 >= 1954, hp_ <= HIST_LO, False))
+    cand = je[res[b.index.get_indexer(je.index)] & ~known_mask[b.index.get_indexer(je.index)]]
+    sel_e = je[agree & res[b.index.get_indexer(je.index)] & ~known_mask[b.index.get_indexer(je.index)]]
+    # check against known years of residential buildings inside the polygons
+    kin = je[res[b.index.get_indexer(je.index)] & known_mask[b.index.get_indexer(je.index)]]
+    ky_ = b.year.reindex(kin.index).astype(float)
+    estate_stats = {"estates": int(len(E)), "residential_inside_without_year": int(len(cand)),
+                    "assigned": int(len(sel_e)),
+                    "known_residential_inside": int(ky_.notna().sum()),
+                    "known_within_period_pm2": float(((ky_ >= kin.y0 - 2) & (ky_ <= kin.y1 + 2))[ky_.notna()].mean()) if ky_.notna().any() else None,
+                    "by_estate": {n: int((sel_e.name == n).sum()) for n in E.name}}
+    def cls_of(y):
+        return next(ZLABEL[c] for c, lo_, hi_ in zip(ZCLASSES, dec_lo, dec_hi) if lo_ <= y <= hi_ or (lo_ == 1000 and y <= hi_))
+    mid_cls = [cls_of(int(a + z) // 2) for a, z in zip(sel_e.y0, sel_e.y1)]
+    b.loc[sel_e.index, "age_class"] = mid_cls
+    b.loc[sel_e.index, "age_from"] = sel_e.y0.values
+    b.loc[sel_e.index, "age_to"] = sel_e.y1.values
+    b.loc[sel_e.index, "age_class_basis"] = "estate:wikipedia_list+osm_polygon+photo1953"
+    b.loc[sel_e.index, "age_class_p"] = np.nan
+    b.loc[je.index, "estate"] = je.name.values
+    print("  estates:", estate_stats)
+
 # non-residential without known year: only bounds/context, no class
 nonres = ~res & ~known_mask
 b.loc[nonres, "age_class"] = None
@@ -499,7 +540,7 @@ keep = ["id", "lon", "lat", "addr", "n_addr", "type", "subtype", "subtype_raw", 
         "bplan_nr", "bplan_title", "bplan_year", "osm_id", "osm_date_raw", "wd_item", "wd_label", "wd_year",
         "is_denkmal", "dk_id", "dk_name", "dk_url", "dk_year", "dk_parse", "osm_year",
         "wp_nr", "wp_name", "wp_bauzeit", "wp_year", "dk_llm_year", "dk_llm_precision",
-        "wpa_title", "wpa_year", "wpa_decade", "cell100",
+        "wpa_title", "wpa_year", "wpa_decade", "estate", "cell100",
         "geometry_source", "geometry"]
 outg = b[keep]
 outg.to_parquet(OUT / "frankfurt_buildings_age.parquet", compression="zstd")
@@ -521,10 +562,12 @@ stats = {
     "cells_main_vs_zensus": cell_stats,
     "model_eval_spatial_cv_pseudo_labels": model_eval,
     "features_used": FEATS,
+    "feature_set": FEATSET,
     "eval_on_known_years": eval_known,
     "proxy_eval_1km_prior": proxy_eval,
     "chosen_tau": TAU,
     "calibration": calib,
+    "estates": estate_stats,
     "eval_second_classification": eval_bj,
     "hist_thresholds": [HIST_LO, HIST_HI],
     "wsf_bound_check": wsf_eval,

@@ -22,11 +22,12 @@ b = b[[c for c in cols + ["ruin1953_p"] if c in b.columns]].to_crs("EPSG:25832")
 N = len(b)
 
 basis = b.age_class_basis.fillna("none")
-kind = np.zeros(N, np.uint8)                      # 0 none, 1 exact year, 2 known century, 3 estimated, 4 inherited
+kind = np.zeros(N, np.uint8)                      # 0 none, 1 exact year, 2 known century, 3 estimated, 4 inherited, 5 estate period
 kind[basis.str.startswith("known_year").values & b.year.notna().values] = 1
 kind[basis.str.startswith("known_year").values & b.year.isna().values] = 2
 kind[(basis == "estimated:zensus_cell+model").values] = 3
 kind[(basis == "inherited:nearest_main_building").values] = 4
+kind[basis.str.startswith("estate").values] = 5
 
 lo = b.age_from.astype(float).values
 hi = b.age_to.astype(float).values

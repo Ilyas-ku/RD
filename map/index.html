@@ -72,6 +72,7 @@ button:hover{background:#17255a}
       <legend>Откуда значение</legend>
       <label class="ck"><input type="checkbox" id="k1" checked>Год из источника (OSM, Википедия, реестр памятников)</label>
       <label class="ck"><input type="checkbox" id="k3" checked>Оценка: перепись + модель</label>
+      <label class="ck"><input type="checkbox" id="k5" checked>Период строительства посёлка (Википедия + OSM)</label>
       <label class="ck"><input type="checkbox" id="k4" checked>Взято от соседнего основного здания</label>
       <label class="ck"><input type="checkbox" id="k0" checked><span class="sw" style="background:#26315a"></span>Нет данных</label>
     </fieldset>
@@ -107,7 +108,7 @@ async function fetchBytes(url,label){
 function arr(buf,name){const a=M.arrays[name];const T={uint8:Uint8Array,uint16:Uint16Array,uint32:Uint32Array}[a.type];return new T(buf,a.offset,a.length)}
 
 function visible(i){const k=kind[i],y1=+$("y1").value||1000,y2=+$("y2").value||2026;
-  const on=(k===1||k===2)?$("k1").checked:k===3?$("k3").checked:k===4?$("k4").checked:$("k0").checked;
+  const on=(k===1||k===2)?$("k1").checked:k===3?$("k3").checked:k===4?$("k4").checked:k===5?$("k5").checked:$("k0").checked;
   if(!on)return false;if(k===0)return true;
   const a=lo[i]||disp[i],b=hi[i]||disp[i];return b>=y1&&a<=y2}
 
@@ -122,7 +123,7 @@ function buildPaths(){
   stats(vis);drawHist(vis);draw()}
 
 function stats(vis){let t=0,k1=0,k3=0,k4=0,k0=0;
-  for(let i=0;i<M.n;i++){if(!vis[i])continue;t++;const k=kind[i];if(k===1||k===2)k1++;else if(k===3)k3++;else if(k===4)k4++;else k0++}
+  for(let i=0;i<M.n;i++){if(!vis[i])continue;t++;const k=kind[i];if(k===1||k===2)k1++;else if(k===3||k===5)k3++;else if(k===4)k4++;else k0++}
   $("stats").innerHTML=[[t,"зданий на карте"],[k1,"год из источника"],[k3,"оценено"],[k4+k0,"от соседа или без данных"]].map(([v,l])=>`<div><b>${fmt(v)}</b><span>${l}</span></div>`).join("")}
 
 function resize(){const r=devicePixelRatio||1;cv.width=innerWidth*r;cv.height=innerHeight*r;draw()}
@@ -148,7 +149,7 @@ function pick(cx,cy){const x=(cx-view.x)/view.s,y=(cy-view.y)/view.s;const c=gri
   for(let q=c.length-1;q>=0;q--){const p=c[q];if(inside(p,x,y)&&visibleCache[partB[p]])return partB[p]}return -1}
 let visibleCache;
 
-const BASIS={1:"Год из источника",2:"Век из источника",3:"Оценка: перепись Zensus + модель",4:"Взято от ближайшего основного здания",0:"Нет данных"};
+const BASIS={1:"Год из источника",2:"Век из источника",3:"Оценка: перепись Zensus + модель",4:"Взято от ближайшего основного здания",5:"Период строительства посёлка (Википедия + OSM)",0:"Нет данных"};
 const SRC={osm:"OpenStreetMap",wikipedia_list:"список памятников Википедии",wikipedia_article:"статья Википедии",wikidata:"Wikidata",denkmal_llm:"текст реестра памятников",denkmal_text:"текст реестра памятников"};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let sel=-1;
@@ -197,7 +198,7 @@ cv.addEventListener("wheel",e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*0.0
 $("zin").onclick=()=>zoomAt(1.6,innerWidth/2,innerHeight/2);$("zout").onclick=()=>zoomAt(1/1.6,innerWidth/2,innerHeight/2);$("zhome").onclick=()=>home();
 $("toggle").onclick=()=>{const p=$("panel");p.classList.toggle("open");$("toggle").setAttribute("aria-expanded",p.classList.contains("open"))};
 let tmr=0;const refilter=()=>{clearTimeout(tmr);tmr=setTimeout(()=>{visibleCache=new Uint8Array(M.n);for(let i=0;i<M.n;i++)visibleCache[i]=visible(i)?1:0;buildPaths()},150)};
-["k1","k3","k4","k0","y1","y2"].forEach(id=>$(id).addEventListener(id[0]==="y"?"input":"change",refilter));
+["k1","k3","k5","k4","k0","y1","y2"].forEach(id=>$(id).addEventListener(id[0]==="y"?"input":"change",refilter));
 const ro=new ResizeObserver(()=>{resize();if(visibleCache)drawHist(visibleCache)});
 
 (async()=>{try{
