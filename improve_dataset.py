@@ -181,7 +181,15 @@ FEATSET = os.environ.get("FEATSET", "building")
 if FEATSET == "building":
     FEATS = ["f_area", "f_perimeter", "f_compact", "f_rect", "f_nvert", "f_elong", "f_height", "f_floors",
              "f_n_addr", "wsf_first_year", "hist1953_p"]
-print("  feature set:", FEATSET, FEATS)
+# open Hessen data (he3d_features.py): ALKIS record date/reason and LoD2 roof shape and height
+HE3D_COLS = ["alkis_begin_year", "alkis_anlass", "lod2_rooftype", "lod2_pitch", "lod2_height", "lod2_roof_h", "lod2_parts"]
+HE3D = os.environ.get("HE3D", "1") == "1" and (IN / "he3d/features.parquet").exists()
+if HE3D:
+    hf = pd.read_parquet(IN / "he3d/features.parquet").drop_duplicates("id").set_index("id")
+    for c in HE3D_COLS:
+        b[c] = b["id"].map(hf[c]).astype(float)
+    FEATS = FEATS + HE3D_COLS
+print("  feature set:", FEATSET, "he3d" if HE3D else "", FEATS)
 
 # ------------------------------------------------------------------ Zensus
 print("zensus")
@@ -536,7 +544,7 @@ keep = ["id", "lon", "lat", "addr", "n_addr", "type", "subtype", "subtype_raw", 
         "height", "floors", "year", "decade", "year_source", "year_confidence", "age_class", "age_class_basis",
         "age_class_p", "age_from", "age_to", "bj_class_est", "hist1953_p", "hist1953_says", "part_of_addressed"] + ["post_" + ZLABEL[c] for c in ZCLASSES] + [
         "model_class", "cell_mode_class", "cell_mode_p", "wsf_first_year", "wsf_not_before",
-        "wsf_share_settled_1985_150m", "ghsl_share_1975", "ghsl_share_1990", "ghsl_share_2000", "ghsl_share_2010",
+        "wsf_share_settled_1985_150m"] + (HE3D_COLS if HE3D else []) + ["ghsl_share_1975", "ghsl_share_1990", "ghsl_share_2000", "ghsl_share_2010",
         "bplan_nr", "bplan_title", "bplan_year", "osm_id", "osm_date_raw", "wd_item", "wd_label", "wd_year",
         "is_denkmal", "dk_id", "dk_name", "dk_url", "dk_year", "dk_parse", "osm_year",
         "wp_nr", "wp_name", "wp_bauzeit", "wp_year", "dk_llm_year", "dk_llm_precision",
@@ -562,7 +570,7 @@ stats = {
     "cells_main_vs_zensus": cell_stats,
     "model_eval_spatial_cv_pseudo_labels": model_eval,
     "features_used": FEATS,
-    "feature_set": FEATSET,
+    "feature_set": FEATSET + ("+he3d" if HE3D else ""),
     "eval_on_known_years": eval_known,
     "proxy_eval_1km_prior": proxy_eval,
     "chosen_tau": TAU,
