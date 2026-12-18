@@ -279,11 +279,19 @@ python improve_dataset.py <in> <tmp>/stage1.parquet <out>
 
 ## Лицензии
 
-- Zensus 2022 — dl-de/by-2-0.
-- OSM — ODbL.
-- Wikidata — CC0.
-- Википедия — CC BY-SA.
-- Аэрофото Гессена (HVBG) — см. условия Hessische Verwaltung für Bodenmanagement und Geoinformation.
-- Кадастр ALKIS и LoD2 Гессена — dl-zero-de/2.0.
-- Список посёлков — Википедия, CC BY-SA; границы посёлков — OSM, ODbL.
-- Остальные источники — см. их условия.
+Итоговый набор данных и данные карты — производная база данных от OSM и EUBUCCO (обе под ODbL 1.0), поэтому распространяются по [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+| Источник | Лицензия / указание авторства |
+|---|---|
+| EUBUCCO v0.2 | ODbL 1.0 ([docs.eubucco.com/latest/license](https://docs.eubucco.com/latest/license/)) |
+| OpenStreetMap | ODbL 1.0, «© участники OpenStreetMap» |
+| Википедия | CC BY-SA 4.0 |
+| Wikidata | CC0 1.0 |
+| Zensus 2022 | dl-de/by-2-0, «© Statistische Ämter des Bundes und der Länder» |
+| ALKIS, LoD2, исторические аэрофото 1952–67 (HVBG) | dl-zero-de/2.0 |
+| Реестр памятников (LfDH, `geodienste.denkx.de`) | В GetCapabilities условия не указаны |
+| Bebauungspläne (`planas.frankfurt.de`) | В GetCapabilities: «Fees: no conditions apply», «AccessConstraints: None» |
+| WSF Evolution (DLR) | CC BY 4.0 |
+| GHSL GHS-BUILT-S R2023A (JRC) | CC BY 4.0 |
+
+Тот же список показан на карте в блоке «Источники и лицензии».

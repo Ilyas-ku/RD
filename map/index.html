@@ -20,7 +20,7 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 "Red Hat Text",system-ui,sans-serif;overflow:hidden}
 #map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 #map.drag{cursor:grabbing}
-.panel{position:absolute;left:16px;top:16px;width:min(360px,calc(100% - 32px));background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;backdrop-filter:blur(6px)}
+.panel{position:absolute;left:16px;top:16px;width:min(360px,calc(100% - 32px));background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;backdrop-filter:blur(6px);max-height:calc(100% - 150px);overflow:auto}
 h1{font:800 clamp(24px,3vw,32px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
 .lead{margin:0 0 12px;color:var(--mut);font-size:14px}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin:0 0 12px}
@@ -35,6 +35,12 @@ label.ck input{width:18px;height:18px;flex:none;accent-color:#4fc1c6}
 .range input{width:84px;font:16px "Red Hat Text",sans-serif;background:#111d47;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 .range input:focus-visible,button:focus-visible,label.ck input:focus-visible{outline:2px solid #f7e463;outline-offset:2px}
 .note{font-size:13px;color:var(--mut);margin:10px 0 0}
+details.lic{font-size:13px;color:var(--mut);margin:10px 0 0;border-top:1px solid var(--line);padding-top:8px}
+details.lic summary{cursor:pointer;min-height:32px;display:flex;align-items:center;color:var(--ink);font-weight:600}
+details.lic summary:focus-visible{outline:2px solid #f7e463;outline-offset:2px}
+details.lic ul{margin:4px 0 0;padding-left:18px}
+details.lic li{margin:0 0 4px}
+details.lic a{color:#8fb4ff}
 #toggle{display:none}
 .zoom{position:absolute;right:16px;top:16px;display:grid;gap:6px}
 button{font:600 18px "Red Hat Text",sans-serif;width:44px;height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
@@ -52,6 +58,7 @@ button:hover{background:#17255a}
 .panel{padding:12px 14px}
 .panel .body{display:none}
 .panel.open .body{display:block}
+.panel.open ~ .zoom{display:none}
 #toggle{display:inline-block;width:auto;padding:0 12px;font-size:14px;height:36px;margin-top:4px}
 .stats b{font-size:17px}
 .zoom{top:auto;bottom:126px}
@@ -80,7 +87,23 @@ button:hover{background:#17255a}
       <legend>Годы</legend>
       <div class="range"><input id="y1" type="number" inputmode="numeric" min="1000" max="2026" value="1000" aria-label="с года"> — <input id="y2" type="number" inputmode="numeric" min="1000" max="2026" value="2026" aria-label="по год"></div>
     </fieldset>
-    <p class="note">Наведите или нажмите на здание, чтобы увидеть год и его источник. Оценки — вероятностные: точный класс верен примерно в 65% случаев.</p>
+    <p class="note">Наведите или нажмите на здание, чтобы увидеть год и его источник. Оценки — вероятностные: точный класс верен примерно в 68% случаев.</p>
+    <details class="lic">
+      <summary>Источники и лицензии</summary>
+      <p>Данные карты — производная база данных; распространяются по лицензии <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>. Годы для большинства зданий — оценка модели, а не официальные сведения.</p>
+      <ul>
+        <li>Контуры зданий: <a href="https://eubucco.com" target="_blank" rel="noopener">EUBUCCO v0.2</a>, ODbL 1.0.</li>
+        <li>© Участники <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, ODbL 1.0.</li>
+        <li>Википедия (списки памятников, статьи, список посёлков), <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ru" target="_blank" rel="noopener">CC BY-SA 4.0</a>.</li>
+        <li>Wikidata, CC0 1.0.</li>
+        <li>Zensus 2022: © Statistische Ämter des Bundes und der Länder, <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noopener">dl-de/by-2-0</a>.</li>
+        <li>Кадастр ALKIS, 3D-модель LoD2, исторические аэрофото 1952/53: © Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), <a href="https://www.govdata.de/dl-de/zero-2-0" target="_blank" rel="noopener">dl-zero-de/2.0</a>.</li>
+        <li>Реестр памятников: Landesamt für Denkmalpflege Hessen (DenkXweb). Условия использования в сервисе не указаны.</li>
+        <li>Bebauungspläne: Stadt Frankfurt am Main (planas.frankfurt.de). В сервисе указано: ограничений нет.</li>
+        <li>WSF Evolution: © DLR, <a href="https://creativecommons.org/licenses/by/4.0/deed.ru" target="_blank" rel="noopener">CC BY 4.0</a>.</li>
+        <li>GHSL GHS-BUILT-S R2023A: © European Commission, JRC, CC BY 4.0.</li>
+      </ul>
+    </details>
   </div>
 </div>
 <div class="zoom"><button id="zin" type="button" aria-label="Приблизить">+</button><button id="zout" type="button" aria-label="Отдалить">−</button><button id="zhome" type="button" aria-label="Весь город">⌂</button></div>
