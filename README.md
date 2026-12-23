@@ -1,5 +1,9 @@
 # Год постройки зданий во Франкфурте-на-Майне
 
+**EN:** Interactive map of the construction year of every building in Frankfurt am Main (English / German / Russian): https://ilyas-ku.github.io/RD/ — source in `docs/`, built by `python make_site.py`. Most years are model estimates from open data, not official records.
+
+**DE:** Interaktive Karte des Baujahrs aller Gebäude in Frankfurt am Main (Englisch / Deutsch / Russisch): https://ilyas-ku.github.io/RD/ — Quelle in `docs/`, erzeugt mit `python make_site.py`. Die meisten Baujahre sind Modellschätzungen aus offenen Daten, keine amtlichen Angaben.
+
 Набор данных по каждому зданию (252 512 контуров). Для каждого здания есть год постройки, если он известен из источника, или оценка класса возраста с вероятностью.
 
 ## Файлы
@@ -17,6 +21,7 @@
 | `output/ruins1953_eval.json` | Проверка распознавания руин |
 | `make_map_data.py`, `map/` | Веб-карта: все контуры, окрашенные по году |
 | `improve_dataset.py` | Этап 2: адреса, WSF/GHSL, B-Pläne, аэрофото, модель, посёлки, итоговая оценка |
+| `make_site.py`, `docs/` | Сайт для GitHub Pages: карта на английском, немецком и русском (`docs/en`, `docs/de`, `docs/ru`), данные в `docs/data` |
 | `render_poster.py`, `poster/` | Постер карты в высоком разрешении (4800×6000 и 1600×2000 px): `python render_poster.py output/frankfurt_buildings_age.parquet <out.png> [ширина]` |
 | `he3d_features.py`, `tools/alkis_parse.py`, `tools/lod2_parse.py` | Признаки из открытых данных Гессена: кадастр ALKIS и 3D-модель LoD2 |
 | `siedlungen.py`, `data_sources/estates.geojson` | Посёлки (Siedlungen): период строительства из Википедии, граница из OSM |
