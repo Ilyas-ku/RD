@@ -17,6 +17,7 @@
 | `output/ruins1953_eval.json` | Проверка распознавания руин |
 | `make_map_data.py`, `map/` | Веб-карта: все контуры, окрашенные по году |
 | `improve_dataset.py` | Этап 2: адреса, WSF/GHSL, B-Pläne, аэрофото, модель, посёлки, итоговая оценка |
+| `render_poster.py`, `poster/` | Постер карты в высоком разрешении (4800×6000 и 1600×2000 px): `python render_poster.py output/frankfurt_buildings_age.parquet <out.png> [ширина]` |
 | `he3d_features.py`, `tools/alkis_parse.py`, `tools/lod2_parse.py` | Признаки из открытых данных Гессена: кадастр ALKIS и 3D-модель LoD2 |
 | `siedlungen.py`, `data_sources/estates.geojson` | Посёлки (Siedlungen): период строительства из Википедии, граница из OSM |
 | `nonres_experiment.py`, `output/nonres_experiment.txt` | Опыт: модель десятилетия для нежилых зданий (в набор не вошла, см. «Нежилые здания») |
